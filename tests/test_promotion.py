@@ -79,12 +79,31 @@ class Promotion(unittest.TestCase):
             ("actions/workflows/quality.yml/dispatches", {"ref": "main"}),
         ])
 
-    def test_release_uses_annotated_tag_for_tested_main_only(self):
+    def test_completed_authorization_is_bound_to_workflow_repo_and_commit(self):
+        run = {"head_repository": {"full_name": "test/app"}, "head_branch": "main",
+               "event": "workflow_dispatch", "conclusion": "success",
+               "head_sha": self.base, "path": ".github/workflows/promote.yml"}
+        jobs = [{"name": name, "conclusion": "success"} for name in (
+            "select", "recheck / Full regression", "recheck / Isolated release smoke",
+            "recheck / Training journal checks", "Verified release candidate")]
+        check = lambda: promotion.verified_release(run, "test/app", self.base, jobs)
+        self.assertEqual(check(), "v1.2.2")
+        for key, wrong in (("head_repository", {"full_name": "other/fork"}), ("head_branch", "test"),
+                           ("event", "pull_request"), ("conclusion", "failure"), ("head_sha", self.head),
+                           ("path", ".github/workflows/other.yml")):
+            with patch.dict(run, {key: wrong}), self.assertRaises(SystemExit):
+                check()
+        with patch.dict(jobs[2], conclusion="skipped"), self.assertRaises(SystemExit):
+            check()
+        with patch.dict(jobs[-1], name="Operation preflight"):
+            self.assertIsNone(check())
+        self.assertEqual(self.writes, [])
+
+    def test_release_points_directly_at_tested_main_only(self):
         promotion.promote("release", "v1.2.2", self.base, self.base, "success")
-        self.assertEqual([p for p, _ in self.writes], ["git/tags", "git/refs", "releases"])
-        self.assertEqual(self.writes[0][1]["object"], self.base)
-        self.assertEqual(self.writes[1][1]["ref"], "refs/tags/v1.2.2")
-        self.assertEqual(self.writes[2][1]["target_commitish"], self.base)
+        self.assertEqual([p for p, _ in self.writes], ["git/refs", "releases"])
+        self.assertEqual(self.writes[0][1], {"ref": "refs/tags/v1.2.2", "sha": self.base})
+        self.assertEqual(self.writes[1][1]["target_commitish"], self.base)
 
 
 if __name__ == "__main__":
