@@ -4,6 +4,8 @@
 
 [Verified merge or release](https://github.com/GGGabc/training-journal-community/actions/workflows/promote.yml) 从 main 手动启动。默认为预演。合并操作填写同仓库的非草稿 PR 编号。发布操作填写与应用版本一致、尚未发布的语义版本号。正式执行前需取消预演。
 
-工作流锁定候选提交，使用只读权限重跑测试，再核对主分支与候选提交是否变化。正式版还需 Verified release candidate 检查。发布时写入带注释的标签并生成 GitHub Release。只有写入任务运行主分支内的发布脚本，测试任务不接收部署凭据。
+工作流锁定候选提交，使用只读权限重跑测试，再核对主分支与候选提交是否变化。正式版还需 Verified release candidate 检查。发布时标签直接指向通过检查的提交，版本说明保存在 GitHub Release。写入任务仅运行主分支内的发布脚本，测试任务不接收部署凭据。
 
 仓库规则由 GitHub 保存。其他仓库复制工作流后还需要自行配置主分支和标签规则。公开源码发布不操作任何自托管服务器。
+
+正式发布分两步。授权工作流结束后，[Publish verified release](https://github.com/GGGabc/training-journal-community/actions/workflows/publish.yml) 只接受本仓库 main 的已成功授权，按同一运行与尝试编号检查明细和提交，预演及合并均不会创建标签。

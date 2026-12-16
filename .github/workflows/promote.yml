@@ -83,7 +83,7 @@ jobs:
   promote:
     needs: [select, recheck, authorization]
     if: >-
-      github.ref == 'refs/heads/main' && !inputs.preview &&
+      inputs.operation == 'merge' && github.ref == 'refs/heads/main' && !inputs.preview &&
       needs.select.result == 'success' && needs.recheck.result == 'success' && needs.authorization.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
