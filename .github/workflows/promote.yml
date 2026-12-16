@@ -60,8 +60,7 @@ jobs:
       candidate: ${{ needs.select.outputs.sha }}
 
   authorization:
-    # A skipped/preview run must never satisfy the required release context.
-    name: ${{ inputs.operation == 'release' && !inputs.preview && github.ref == 'refs/heads/main' && needs.recheck.result == 'success' && 'Verified release candidate' || 'Operation preflight' }}
+    name: Operation preflight
     needs: [select, recheck]
     if: always()
     permissions: {}
@@ -79,6 +78,33 @@ jobs:
           if [[ "$OPERATION" == release ]]; then
             test "$SELECTED" = "$GITHUB_SHA"
           fi
+
+  release_status:
+    # Only an actual, successful release request can emit this commit status.
+    # A skipped Actions job cannot satisfy the tag rule by name.
+    name: Publish release authorization
+    needs: [select, recheck, authorization]
+    if: >-
+      inputs.operation == 'release' && !inputs.preview && github.ref == 'refs/heads/main' &&
+      needs.select.result == 'success' && needs.recheck.result == 'success' &&
+      needs.authorization.result == 'success' && needs.select.outputs.sha == github.sha
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      statuses: write
+    steps:
+      - name: Bind the successful regression to the tested commit and audit log
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SELECTED: ${{ needs.select.outputs.sha }}
+        run: |
+          set -euo pipefail
+          test "$SELECTED" = "$GITHUB_SHA"
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA" \
+            -f context='Verified release candidate' -f state=success \
+            -f target_url="$run_url" -f description='Full release regression passed on main' |
+            jq -e --arg url "$run_url" '.state == "success" and .context == "Verified release candidate" and .target_url == $url'
 
   promote:
     needs: [select, recheck, authorization]

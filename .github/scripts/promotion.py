@@ -57,9 +57,9 @@ def verified_release(run, repository, base, jobs):
             run["head_sha"] == base and run["conclusion"] == "success" and
             run["path"] == ".github/workflows/promote.yml", "发布授权来源或主分支已变化")
     passed = {job["name"] for job in jobs if job["conclusion"] == "success"}
-    if "Verified release candidate" not in passed:
+    if "Publish release authorization" not in passed:
         return None  # a preview or merge has no release authorization
-    require({"select", "recheck / Full regression", "recheck / Isolated release smoke",
+    require({"select", "Operation preflight", "recheck / Full regression", "recheck / Isolated release smoke",
              "recheck / Training journal checks"} <= passed, "缺少完整回归或汇总检查")
     worker = base64.b64decode(api(f"contents/dist/sw.js?ref={base}")["content"]).decode()
     line = worker.splitlines()[0]
