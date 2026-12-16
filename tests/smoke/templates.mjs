@@ -13,7 +13,10 @@ export async function run({page:p,check,login,today}){
   const saved=async()=>{await synced();return p.evaluate(async()=> (await (await fetch('/api/fitness/state',{headers:{'X-Fitness-Workouts':'1'}})).json()).data)};
   await check('三个内置日模板仅含正式动作，另存并保留目标',async()=>{
     await click('[data-tr=templates]');
-    const titles=await p.locator('.template-item h3').allTextContents();
+    // A hash change renders the page asynchronously. allTextContents does not wait.
+    const headings=p.locator('.template-item h3');
+    await headings.nth(2).waitFor({state:'visible'});
+    const titles=await headings.allTextContents();
     assert.deepEqual(titles,['Day 1 · 胸＋三头','Day 2 · 背＋二头','Day 3 · 肩＋腿']);
     assert.deepEqual(await p.locator('.template-item').evaluateAll(items=>items.map(item=>item.querySelectorAll('dt').length)),[5,6,6]);
     await click('[data-adapt][data-preset="1"]');
