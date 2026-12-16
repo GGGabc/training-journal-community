@@ -1,0 +1,27 @@
+.signed-out .top-nav, .signed-out .bottom-nav, .signed-out #sync-label { display: none; }
+.signed-out #content, .login-page main { max-width: 100%; min-height: 0; margin: 0; padding: clamp(28px,8vh,76px) max(16px,env(safe-area-inset-left)) 24px; }
+.login-page .mast { background: var(--paper); border-bottom: 1px solid var(--rule); }
+.login-page .mast div { display: flex; align-items: center; gap: .6rem; max-width: 1080px; min-height: 64px; margin: auto; padding: env(safe-area-inset-top) max(1rem,env(safe-area-inset-right)) 0 max(1rem,env(safe-area-inset-left)); color: var(--ink); font-size: 1.125rem; font-weight: 650; }
+.login-page .mast img { display: block; width: 34px; height: 34px; border-radius: 9px; }
+.login-card { width: min(100%,420px); margin-inline: auto; padding: clamp(22px,5vw,32px); border: 1px solid var(--rule); border-radius: var(--radius); background: var(--paper); box-shadow: var(--shadow); }
+.login-heading { padding-bottom: 1.25rem; border-bottom: 1px solid var(--rule); }
+.login-heading h1 { font-size: clamp(1.55rem,5vw,1.85rem); }
+.login-heading p { margin: .55rem 0 0; color: var(--sub); font-size: .9375rem; line-height: 1.6; }
+.login-form { display: grid; gap: .38rem; padding-top: 1.2rem; }
+.login-form label { font-size: .9375rem; font-weight: 600; }
+.login-form label:not(:first-child) { margin-top: .65rem; }
+.login-form input:not([type=checkbox]):not([type=radio]) { min-height: 47px; }
+.login-password { position: relative; display: grid; }
+.login-password input:not([type=checkbox]):not([type=radio]) { padding-inline-end: 4rem; }
+.login-password input::-ms-reveal { display: none; }
+.login-reveal { position: absolute; inset: 1px 1px 1px auto; width: 3.75rem; min-height: 44px; padding: 0 .4rem; background: transparent; color: var(--sub); font-size: .875rem; }
+.login-reveal:focus-visible { outline-offset: -3px; }
+.login-message { margin: .55rem 0 0; padding: .6rem .8rem; background: var(--soft); border-radius: 8px; color: var(--sub); font-size: .875rem; }
+.login-message.is-error { color: var(--ink); border-inline-start: 3px solid var(--ink); }
+.login-submit { margin-top: .85rem; min-height: 48px; }
+#android-install { text-align: center; margin: -.4rem auto 1.5rem; }
+#android-install a { display: inline-flex; align-items: center; min-height: 44px; padding: .45rem .7rem; color: var(--sub); font-size: .9375rem; }
+@media (max-width: 700px) {
+  .login-page .mast div { min-height: 56px; font-size: 1.0625rem; }
+  .login-page .mast img { width: 30px; height: 30px; border-radius: 8px; }
+}

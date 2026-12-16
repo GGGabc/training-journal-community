@@ -1,0 +1,19 @@
+.import-screen .imp-source { min-height: 8rem; line-height: 1.65; }
+.import-screen .imp-set { display: grid; grid-template-columns: minmax(3.5rem,.7fr) repeat(2,minmax(0,1fr)) auto; gap: .65rem; align-items: end; padding: .75rem 0; border-bottom: 1px solid var(--rule); }
+.import-screen .imp-set > strong { align-self: center; font-size: .9375rem; }
+.import-screen .imp-set .field { min-width: 0; }
+.import-screen .imp-check { display: flex; align-items: center; gap: .45rem; grid-column: 1 / -1; min-height: 44px; }
+.import-screen .imp-check input { flex-shrink: 0; }
+.import-screen .imp-warning { padding: .65rem .85rem; border-inline-start: 3px solid var(--ink); border-radius: 5px; background: var(--soft); color: var(--ink); line-height: 1.6; }
+.import-screen .imp-item, .import-screen .imp-item p, .import-screen .imp-item h3 { overflow-wrap: anywhere; min-width: 0; }
+.import-screen .imp-item [data-summary] { margin: 0; }
+.import-screen .imp-item summary { padding: .5rem 0; }
+.import-screen .imp-details { padding: .4rem 0; }
+.import-screen .imp-item [data-row-error]:empty, .import-screen .imp-item [data-decisions]:empty { display: none; }
+.import-screen [data-results] { scroll-margin-top: 1rem; }
+@media (max-width: 430px) {
+  .import-screen .imp-set { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .import-screen .imp-set > strong { grid-column: 1; }
+  .import-screen .imp-set > button { grid-row: 1; grid-column: 2; justify-self: end; }
+  .import-screen .callout .grid2 { grid-template-columns: minmax(0,1fr); }
+}

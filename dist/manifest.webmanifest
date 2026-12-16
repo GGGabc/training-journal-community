@@ -1,0 +1,16 @@
+{
+  "id": "./",
+  "name": "训练手记",
+  "short_name": "训练手记",
+  "lang": "zh-CN",
+  "description": "逐组记录、历史对比和每周训练计划",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#fafafa",
+  "theme_color": "#242424",
+  "icons": [
+    {"src":"./icon-192.png","sizes":"192x192","type":"image/png","purpose":"any"},
+    {"src":"./icon-512.png","sizes":"512x512","type":"image/png","purpose":"any maskable"}
+  ]
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="journal_ink">#202020</color>
+    <color name="journal_paper">#FAFAFA</color>
+    <color name="journal_toolbar">#FFFFFF</color>
+</resources>

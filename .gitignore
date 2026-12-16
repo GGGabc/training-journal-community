@@ -1,0 +1,16 @@
+__pycache__/
+*.pyc
+*.sqlite*
+*.db*
+.env
+.venv/
+node_modules/
+.sites-runtime/
+private-data/
+*.log
+
+secrets/
+*.crt
+*.pfx
+*.jwk
+*.mobileprovision

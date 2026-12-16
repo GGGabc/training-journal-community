@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="journal_ink">#F2F2F2</color>
+    <color name="journal_paper">#171717</color>
+    <color name="journal_toolbar">#212121</color>
+</resources>

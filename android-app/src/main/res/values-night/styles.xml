@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="JournalTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/journal_ink</item>
+        <item name="android:windowBackground">@color/journal_paper</item>
+        <item name="android:statusBarColor">@color/journal_toolbar</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:navigationBarColor">#171717</item>
+    </style>
+</resources>
