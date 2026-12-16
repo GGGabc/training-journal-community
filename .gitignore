@@ -8,6 +8,13 @@ node_modules/
 .sites-runtime/
 private-data/
 *.log
+*.keystore
+*.jks
+*.pem
+*.key
+*.p12
+.env.*
+local.properties
 
 secrets/
 *.crt

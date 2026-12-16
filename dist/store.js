@@ -7,7 +7,8 @@ const id = () => globalThis.crypto?.randomUUID?.() || 'profile-' + Date.now().to
 
 function blank(profileId = id()) {
   return { profile: { id: profileId, name: '我' }, plan: Array.from({ length: 7 }, () => []),
-    exercises: [], segments: [], picks: {}, imports: {}, dayPlans: {}, templates: {}, dayTargets: {}, weekTargets: {} }
+    exercises: [], segments: [], picks: {}, imports: {}, dayPlans: {}, templates: {}, dayTargets: {}, weekTargets: {},
+    workouts: {}, preferences: {}, measurements: {} }
 }
 
 // Repeated names can have distinct targets (e.g. a warm-up and a working set).
@@ -65,10 +66,17 @@ function validDate(day) {
 }
 
 const actions = day => Array.isArray(day) && day.every(name => typeof name === 'string' && name.trim())
+const validRest = seconds => Number.isInteger(seconds) && seconds >= 0 && seconds <= 3600
+const validWeight = kg => Number.isFinite(kg) && kg >= 0
+const validPart = set => object(set) && Number.isSafeInteger(set.reps) && set.reps > 0 &&
+  (set.kg === null || validWeight(set.kg))
+const validTime = time => typeof time === 'string' && Number.isFinite(Date.parse(time))
 const validGoal = goal => goal === null || (object(goal) && typeof goal.exercise === 'string' && goal.exercise.trim() &&
   ['warmup', 'formal'].includes(goal.phase) && typeof goal.target === 'string' &&
   (goal.note === undefined || typeof goal.note === 'string') &&
-  Object.keys(goal).every(key => ['exercise','phase','target','note'].includes(key)))
+  (goal.kg === undefined || validWeight(goal.kg)) &&
+  (goal.restSeconds === undefined || validRest(goal.restSeconds)) &&
+  Object.keys(goal).every(key => ['exercise','phase','target','note','kg','restSeconds'].includes(key)))
 const validGoalRow = row => Array.isArray(row) && row.every(validGoal)
 
 function validate(data) {
@@ -83,6 +91,19 @@ function validate(data) {
   if (data.templates === undefined) data.templates = {}
   if (data.dayTargets === undefined) data.dayTargets = {}
   if (data.weekTargets === undefined) data.weekTargets = {}
+  if (data.preferences === undefined) data.preferences = {}
+  if (data.workouts === undefined) data.workouts = {}
+  if (data.measurements === undefined) data.measurements = {}
+  if (!object(data.preferences) || !object(data.workouts) || !object(data.measurements)) fail()
+  if (data.preferences.restSeconds !== undefined && !validRest(data.preferences.restSeconds)) fail()
+  for (const [key,w] of Object.entries(data.workouts)) {
+    if (!key || !object(w) || !validDate(w.day) || !validTime(w.startedAt) ||
+        (w.endedAt !== null && (!validTime(w.endedAt) || Date.parse(w.endedAt) < Date.parse(w.startedAt)))) fail()
+  }
+  for (const [day,values] of Object.entries(data.measurements)) {
+    if (!validDate(day) || !object(values) || !Object.entries(values).every(([key,num]) =>
+      ['weight','fat','chest','arm','waist'].includes(key) && Number.isFinite(num) && num > 0 && (key !== 'fat' || num <= 100))) fail()
+  }
   if (!object(data.dayPlans) || !Object.entries(data.dayPlans).every(([day,list]) => validDate(day) && actions(list))) fail()
   for (const [rows,plans,validKey] of [[data.dayTargets,data.dayPlans,validDate],[data.weekTargets,data.plan,key => /^[0-6]$/.test(key)]]) {
     if (!object(rows)) fail()
@@ -112,11 +133,13 @@ function validate(data) {
         !/^\d{4}-\d{2}-\d{2}$/.test(segment.day) || !Array.isArray(segment.sets)) fail()
     const actual = new Date(segment.day + 'T00:00:00Z')
     if (!Number.isFinite(actual.valueOf()) || actual.toISOString().slice(0, 10) !== segment.day) fail()
+    if (segment.workoutId !== undefined && (typeof segment.workoutId !== 'string' || !segment.workoutId)) fail()
     allIds.add(segment.id)
     const setIds = new Set()
     for (const s of segment.sets) {
-      if (!object(s) || typeof s.id !== 'string' || !s.id || setIds.has(s.id) ||
-          !Number.isSafeInteger(s.reps) || s.reps < 1 || !(s.kg === null || (Number.isFinite(s.kg) && s.kg >= 0))) fail()
+      if (!validPart(s) || typeof s.id !== 'string' || !s.id || setIds.has(s.id)) fail()
+      if (s.second !== undefined && (!validPart(s.second) || (s.second.exercise !== undefined &&
+          (typeof s.second.exercise !== 'string' || [...s.second.exercise].length > 128)))) fail()
       setIds.add(s.id)
     }
   }
@@ -157,6 +180,7 @@ function reconcile(base, local, remote, choice) {
   function merge(path, prev, left, right) {
     if (same(left,right) || same(right,prev)) return left
     if (same(left,prev)) return right
+    if (prev === undefined && path.startsWith('data.measurements.') && object(left) && object(right)) prev = {}
     if (path === 'set' || left === undefined || right === undefined) return clash(left,right)
     if (object(prev) && object(left) && object(right)) {
       const out = {}
@@ -199,6 +223,13 @@ function reconcile(base, local, remote, choice) {
   }
   const merged = merge('data',bundle(base),bundle(local),bundle(remote))
   const value = {...merged,plan:[],weekTargets:{},dayPlans:{},dayTargets:{},templates:{}}
+  // One phone may have removed the last old segment while another added a new one.
+  value.workouts = {...merged.workouts}
+  for (const {workoutId:id,day} of value.segments) {
+    if (!id || Object.hasOwn(value.workouts,id)) continue
+    const source = [remote,local,base].map(d=>d.workouts[id]).find(w=>w?.day === day)
+    if (source) value.workouts[id] = source
+  }
   merged.plan.forEach(([names,goals],i) => {
     value.plan.push(names)
     if (goals) value.weekTargets[i] = goals
@@ -276,7 +307,7 @@ export function createStore({username,onUpdate,onUnauthorized,isCurrent}) {
     lifecycle.signal.addEventListener('abort',cancel,{once:true})
     const timeout=setTimeout(cancel,12000)
     try{
-      const headers={'X-Fitness-Account':username}
+      const headers={'X-Fitness-Account':username,'X-Fitness-Workouts':'1'}
       if(payload){headers['Content-Type']='application/json';headers['X-Fitness-Targets']='1'}
       const r=await fetch(API,{method:payload?'PUT':'GET',credentials:'same-origin',cache:'no-store',redirect:'error',
         referrerPolicy:'same-origin',headers,body:payload?JSON.stringify(payload):undefined,signal:controller.signal})

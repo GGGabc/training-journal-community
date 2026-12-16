@@ -1,3 +1,5 @@
+import {formatSet, isAssisted, splitExercises} from './sets.js?v=workout120';
+
 // A batch has one training date. Keep the original paste until the entire batch commits.
 const draftKey = account => 'training-journal.import.account.v2.'+encodeURIComponent(account);
 const SAMPLE = '宽距高位下拉 4×15 2组40kg 2组35kg（尽量保持行程）\n窄距高位下拉 4×15 2组40kg 2组35kg';
@@ -50,6 +52,43 @@ const weightUnits='(?:kg|kgs|公斤|千克)';
 function cleanTail(text) {
   return text.replace(/(?:自重|徒手|每组|共计|共|各|组|次|重量|负重|依次|分别|为|重)/gu,'').replace(/[\s,，。、；;:：/×*xX和与加+~｜|]+/gu,'');
 }
+
+// A paired prescription represents two parts within one set. Only the literal +
+// between repetition counts has this meaning; a list of allocated weights does not.
+const partPattern = '(?:(\\d+(?:\\.\\d+)?)\\s*'+weightUnits+'\\s*[×*xX]?\\s*)?(\\d+)\\s*(?:次)?';
+const twoParts = new RegExp('^(?:(\\d+)\\s*(?:组\\s*(?:[×*xX]|每组)?|[×*xX])\\s*)?'+partPattern+'\\s*\\+\\s*'+partPattern,'iu');
+function parsePaired(entry,match,tail) {
+  const [,count,weightA,repsA,weightB,repsB] = match;
+  const n = Number(count ?? 1);
+  if (!Number.isSafeInteger(n) || n<1 || n>MAX_SETS || !Number(repsA) || !Number(repsB)) {
+    entry.errors.push('请核对组数和两段次数，每段至少做 1 次。');
+    return;
+  }
+  const extra = [...tail.matchAll(new RegExp('(\\d+(?:\\.\\d+)?)\\s*'+weightUnits,'giu'))];
+  if (extra.length && (extra.length!==2 || weightA || weightB)) {
+    entry.errors.push('请按顺序提供两段重量，例如 10kg＋7.5kg，也可先省略重量。');
+    return;
+  }
+  for (const m of extra) tail=tail.replace(m[0],' ');
+  if (cleanTail(tail)) {
+    entry.errors.push('请核对第二段后的内容：'+tail.trim().slice(0,60));
+    return;
+  }
+  const kgA=weightA ?? extra[0]?.[1], kgB=weightB ?? extra[1]?.[1];
+  const [,exercise] = splitExercises(entry.name);
+  for (let i=0;i<n;i++) {
+    const first=row(Number(repsA),kgA===undefined?null:Number(kgA));
+    first.second={kg:kgB===undefined?null:Number(kgB),reps:Number(repsB)};
+    if (exercise) first.second.exercise=exercise;
+    entry.sets.push(first);
+  }
+}
+
+function canonicalExercise(name) {
+  return name.replace(/\s*\((辅助|助力|自重|徒手|负重|无辅助|无助力)\)/gu,'（$1）')
+    .replace(/\s*\+\s*/gu,'＋').trim();
+}
+
 function parseEntry(line, notes) {
   const noteIds=[...line.matchAll(/〔注(\d+)〕/g)].map(m=>Number(m[1]));
   const note=noteIds.map(i=>notes[i]).join(' ');
@@ -58,7 +97,7 @@ function parseEntry(line, notes) {
   const rehab=/^(?:【康复】|\[康复\]|康复[:：]\s*)|(?:【康复】|\[康复\])$/u.test(line);
   line=line.replace(/^(?:【康复】|\[康复\]|康复[:：]\s*)|(?:【康复】|\[康复\])$/gu,'').trim();
   const first=line.search(/\d+(?:\.\d+)?\s*(?:(?:组\s*)?[×*xX]\s*\d|组|次|kg\b|公斤|千克)/iu);
-  const name=(first===-1?line:line.slice(0,first)).replace(/[：:，,、×*]+$/gu,'').trim();
+  const name=canonicalExercise((first===-1?line:line.slice(0,first)).replace(/[：:，,、×*]+$/gu,''));
   const entry={name,kind:rehab?'rehab':'formal',note,sets:[],errors:[]};
   if(!name)entry.errors.push('缺少动作名称，请在原文中加上名称。');
   if(first===-1) {
@@ -66,6 +105,17 @@ function parseEntry(line, notes) {
     return entry;
   }
   let rest=line.slice(first);
+  const qualification=rest.match(/\((辅助|助力|自重|徒手|负重|无辅助|无助力)\)|(?:无辅助|无助力|辅助|助力|自重|徒手)/u);
+  if (qualification) {
+    const label=qualification[1] || qualification[0];
+    if (!entry.name.includes(label)) entry.name+='（'+label+'）';
+    rest=rest.replace(qualification[0],' ');
+  }
+  const compound=rest.match(twoParts);
+  if (compound && !/^\s*(?:kg|公斤|千克)/iu.test(rest.slice(compound[0].length))) {
+    parsePaired(entry,compound,rest.slice(compound[0].length));
+    return entry;
+  }
   const summary=rest.match(/^(\d+)\s*(?:(?:组\s*)?[×*xX]\s*|组\s*[,，]?\s*(?:每组\s*)?)(\d+)(?:\s*次)?/u);
   if(summary){
     const n=Number(summary[1]),reps=Number(summary[2]);
@@ -106,7 +156,13 @@ function parseEntry(line, notes) {
 }
 export function parseImport(raw,today) {
   const notes=[],dates=new Set(),errors=[];
-  const protectedText=raw.replace(notePattern,v=>{notes.push(v);return '〔注'+(notes.length-1)+'〕'});
+  const protectedText=raw.replace(notePattern,v=>{
+    const inside=normalizeText(v.slice(1,-1)).trim();
+    if (/^(辅助|助力|自重|徒手|负重|无辅助|无助力)$/u.test(inside)) return '('+inside+')';
+    if (twoParts.test(inside) && !cleanTail(inside.replace(twoParts,''))) return inside;
+    notes.push(v);
+    return '〔注'+(notes.length-1)+'〕';
+  });
   const lines=normalizeText(protectedText).split(/\r?\n/u);
   const entries=[];
   for(const line of lines){
@@ -129,21 +185,31 @@ function sourceKey(day,source) {
   for(let i=0;i<key.length;i++){const v=key.charCodeAt(i);a=Math.imul(a^v,16777619);b=Math.imul(b,33)^v}
   return 'paste-'+(a>>>0).toString(36)+'-'+(b>>>0).toString(36)+'-'+key.length.toString(36);
 }
-function sameSet(a,b){return a.kg===b.kg&&a.reps===b.reps}
+function sameSet(a,b){
+  return a.kg===b.kg && a.reps===b.reps && a.second?.kg===b.second?.kg &&
+    a.second?.reps===b.second?.reps && a.second?.exercise===b.second?.exercise;
+}
 function isPrefix(previous,entries){return previous.length<=entries.length&&previous.every((s,i)=>sameSet(s,entries[i]))}
-function compact(s){return (s.kg==null?'自重／未填':s.kg+' kg')+' × '+s.reps+' 次'}
+function compact(item){return item.sets.map(set=>formatSet(set,item.name || item.exercise)).join('；')}
 function candidates(data,day,item){
   return data.segments.filter(s=>s.profileId===data.profile.id&&s.day===day&&s.exercise===item.name.trim()&&s.kind===item.kind&&s.sets.length);
 }
 function targetFor(list,selection){return selection?list.find(s=>s.id===selection):list.length===1?list[0]:null}
-function rowProblem(s){
+function partProblem(s){
   return !Number.isSafeInteger(s.reps)||s.reps<=0?'次数须为正整数':s.needsWeight?'请补填重量，或选「无重量」':
     s.kg!==null&&(!Number.isFinite(s.kg)||s.kg<0)?'重量须为非负数':'';
+}
+function rowProblem(s){
+  const problem = partProblem(s);
+  if (problem || !s.second) return problem;
+  const next = partProblem(s.second);
+  return next ? '第二段'+next : '';
 }
 function lifted(item,existing,idForSet){
   return item.sets.map((s,i)=>({
     id:existing?.sets[i]?.id??idForSet(i),
-    kg:s.kg,reps:s.reps,note:s.note||existing?.sets[i]?.note||''
+    kg:s.kg,reps:s.reps,note:s.note||existing?.sets[i]?.note||'',
+    ...(s.second ? {second:{...s.second}} : {})
   }));
 }
 function addedNote(old,note){return !note||old===note?old||'':old?old+'\n'+note:note}
@@ -188,7 +254,7 @@ function transaction(data,day,items,source,reviewed) {
       data.segments.push({id:segmentId,profileId:data.profile.id,day,exercise:n,kind:item.kind,startedAt,sets:lifted(item,null,idForSet),note:item.note});
     }else if(action==='replace'){target.sets=lifted(item,target,idForSet);target.note=item.note||target.note||''}
     else {
-      const rest=item.sets.slice(target.sets.length).map((s,i)=>({id:idForSet(target.sets.length+i),kg:s.kg,reps:s.reps,note:s.note||''}));
+      const rest=lifted(item,target,idForSet).slice(target.sets.length);
       target.sets.push(...rest);
       target.note=addedNote(target.note,item.note);
     }
@@ -235,24 +301,47 @@ function decisionMarkup(data,s,item,index){
   }
   if(target){
     const info=identical?'各组已经一致，可直接跳过。':allowed.includes('append')?'前 '+target.sets.length+' 组一致，可只补 '+(item.sets.length-target.sets.length)+' 组。':'两段内容有差异，请核对后选择。';
-    html+='<p>'+info+'</p><div class="grid2"><div><small class="muted">原有 '+target.sets.length+' 组</small><p>'+escape(target.sets.map(compact).join('；'))+'</p>'+(target.note?'<p>'+escape(target.note)+'</p>':'')+'</div><div><small class="muted">导入 '+item.sets.length+' 组</small><p>'+escape(item.sets.map(compact).join('；'))+'</p>'+(item.note?'<p>'+escape(item.note)+'</p>':'')+'</div></div>';
+    html+='<p>'+info+'</p><div class="grid2"><div><small class="muted">原有 '+target.sets.length+' 组</small><p>'+escape(compact(target))+'</p>'+(target.note?'<p>'+escape(target.note)+'</p>':'')+'</div><div><small class="muted">导入 '+item.sets.length+' 组</small><p>'+escape(compact(item))+'</p>'+(item.note?'<p>'+escape(item.note)+'</p>':'')+'</div></div>';
   }else if(sameBatch){html+='<p>可分别保留为不同训练段，或跳过重复的一段。</p>'}
   html+='<label class="field">这段怎么记<select data-field="action" data-i="'+index+'"><option value="">请选择</option>'+dropdownOptions(allowed,action,actionLabels)+'</select></label>';
   if(action==='replace')html+='<p class="muted">确认后以上方预览修正选中的原段，其他训练段保留。</p>';
   return html+'</div>';
 }
+function partInputs(part,exercise,prefix,second=false){
+  const label=isAssisted(exercise)?'辅助重量':'重量';
+  const inputs='<label class="field">次数<input type="number" inputmode="numeric" step="1" min="1" data-field="'+(second?'secondReps':'reps')+'"'+prefix+' value="'+escape(part.reps??'')+'"></label>'+
+    '<label class="field"><span data-weight-label>'+label+' kg</span><input type="number" inputmode="decimal" min="0" step="any" data-field="'+(second?'secondKg':'kg')+'"'+prefix+' value="'+escape(part.kg??'')+'" placeholder="选填"></label>';
+  if (!second) return inputs;
+  return '<div class="grid2 imp-second"><p class="muted">第二段'+(part.exercise?' · '+escape(part.exercise):'')+'</p>'+inputs+'</div>';
+}
+function renameItem(node,item,raw){
+  item.name=canonicalExercise(raw);
+  item.targetId='';
+  const [first,second]=splitExercises(item.name);
+  const rows=node.querySelectorAll('.imp-set');
+  item.sets.forEach((set,i)=>{
+    const labels=rows[i].querySelectorAll('[data-weight-label]');
+    labels[0].textContent=isAssisted(first)?'辅助重量 kg':'重量 kg';
+    if(!set.second)return;
+    if(second)set.second.exercise=second;
+    else delete set.second.exercise;
+    labels[1].textContent=isAssisted(second||first)?'辅助重量 kg':'重量 kg';
+    rows[i].querySelector('.imp-second p').textContent='第二段'+(second?' · '+second:'');
+  });
+}
 function editRows(item,i){
+  const [first]=splitExercises(item.name);
   return item.sets.map((set,j)=>{
     const prefix=' data-i="'+i+'" data-j="'+j+'"';
-    return '<div class="imp-set"><strong>第 '+(j+1)+' 组</strong><label class="field">次数<input type="number" inputmode="numeric" step="1" min="1" data-field="reps"'+prefix+' value="'+escape(set.reps??'')+'"></label>'+
-      '<label class="field">重量 kg<input type="number" inputmode="decimal" min="0" step="any" data-field="kg"'+prefix+' value="'+escape(set.kg??'')+'" placeholder="选填"></label>'+
+    return '<div class="imp-set"><strong>第 '+(j+1)+' 组</strong>'+partInputs(set,first,prefix)+
       '<button type="button" class="ghost" aria-label="移除第 '+(j+1)+' 组" data-act="remove-set"'+prefix+'>移除</button>'+
+      (set.second?partInputs(set.second,set.second.exercise||first,prefix,true):'')+
       (set.needsWeight?'<label class="imp-check"><input type="checkbox" data-field="noWeight"'+prefix+'>这组无重量</label>':'')+'</div>';
   }).join('');
 }
 function itemMarkup(data,s,item,i){
   const split=actionsFor(data,s.day,item,s.result.entries);
-  const summary=item.sets.map(compact).join('；');
+  const summary=compact(item);
   const short=summary.length>160?summary.slice(0,158)+'…':summary;
   const force=s.opened.includes(i)||item.sets.some(rowProblem);
   const kindLabels={formal:'正式训练',rehab:'康复训练'};
@@ -287,7 +376,7 @@ export function renderImport(ctx){
     reviewed=s.result.entries.map((item,i)=>{
       const node=host.querySelector('[data-item="'+i+'"]');
       if(node){
-        const summary=item.sets.map(compact).join('；');
+        const summary=compact(item);
         node.querySelector('[data-name]').textContent=item.name||'未命名动作';
         node.querySelector('[data-count]').textContent=item.sets.length+' 组';
         node.querySelector('[data-summary]').textContent=summary.length>160?summary.slice(0,158)+'…':summary;
@@ -341,17 +430,19 @@ export function renderImport(ctx){
       host.querySelector('[data-results]')?.remove();persist(s);
       return;
     }
-    if(!s.result||!['reps','kg','name','note'].includes(field))return;
+    if(!s.result||!['reps','kg','secondReps','secondKg','name','note'].includes(field))return;
     const item=s.result.entries[Number(ev.target.dataset.i)];
-    if(field==='reps'||field==='kg'){
-      const set=item.sets[Number(ev.target.dataset.j)],raw=ev.target.value;
-      if(field==='kg'){
+    if(['reps','kg','secondReps','secondKg'].includes(field)){
+      const row=item.sets[Number(ev.target.dataset.j)],raw=ev.target.value;
+      const set=field.startsWith('second')?row.second:row;
+      if(field==='kg'||field==='secondKg'){
         set.kg=raw===''?null:Number(raw);
-        if(set.kg!==null)set.needsWeight=false;
-        if(ev.target.validity.badInput)set.needsWeight=true;
+        if(!field.startsWith('second') && set.kg!==null)set.needsWeight=false;
+        if(ev.target.validity.badInput)set.kg=NaN;
       }else set.reps=raw===''?null:Number(raw);
-    }else item[field]=ev.target.value;
-    item.action='';if(field==='name')item.targetId='';
+    }else if(field==='name')renameItem(ev.target.closest('[data-item]'),item,ev.target.value);
+    else item[field]=ev.target.value;
+    item.action='';
     reconcile();persist(s);
   });
   host.addEventListener('change',ev=>{
@@ -394,7 +485,9 @@ export function renderImport(ctx){
       if(act==='add-set'){
         if(item.sets.length>=MAX_SETS){ctx.toast('这个动作已达 '+MAX_SETS+' 组');return}
         const last=item.sets.at(-1);
-        item.sets.push(row(last?.reps??null,last?.kg??null));
+        const next=row(last?.reps??null,last?.kg??null);
+        if(last?.second)next.second={...last.second};
+        item.sets.push(next);
       }else item.sets.splice(Number(b.dataset.j),1);
       item.action='';
       if(!s.opened.includes(i))s.opened.push(i);

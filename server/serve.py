@@ -3,7 +3,7 @@
 import argparse
 from collections import defaultdict, deque
 import contextlib
-from datetime import date
+from datetime import date, datetime
 from http.cookies import CookieError, SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ipaddress
@@ -32,7 +32,7 @@ MAX_BYTES = 12 * 1024 * 1024
 PUBLIC_FILES = {"sw.js", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png",
                 "login.js", "login.css", "theme.css"}
 PRIVATE_FILES = {"index.html", "style.css", "training.css", "importer.css", "app.js", "store.js",
-                 "training.js", "importer.js", "templates.js"}
+                 "training.js", "importer.js", "templates.js", "sets.js", "workout.js", "progress.js", "planner.js"}
 
 
 def connect(path):
@@ -52,9 +52,18 @@ def actions(value):
     return isinstance(value, list) and all(isinstance(name, str) and name.strip() for name in value)
 
 
+def valid_weight(value):
+    return type(value) in (int, float) and 0 <= value < float("inf")
+
+
+def valid_rest(value):
+    return type(value) is int and 0 <= value <= 3600
+
+
 def valid_goal_row(row):
     return isinstance(row, list) and all(goal is None or (
-        isinstance(goal, dict) and goal.keys() <= {"exercise", "phase", "target", "note"} and
+        isinstance(goal, dict) and goal.keys() <= {"exercise", "phase", "target", "note", "kg", "restSeconds"} and
+        valid_weight(goal.get("kg", 0)) and valid_rest(goal.get("restSeconds", 0)) and
         isinstance(goal.get("exercise"), str) and goal["exercise"].strip() and
         goal.get("phase") in ("warmup", "formal") and isinstance(goal.get("target"), str) and
         isinstance(goal.get("note", ""), str)) for goal in row)
@@ -131,9 +140,78 @@ def valid_schedules(data):
     return True
 
 
+def target_rows(data):
+    for field in ("dayTargets", "weekTargets"):
+        for key, row in data.get(field, {}).items():
+            yield (field, key), row
+    for key, template in data.get("templates", {}).items():
+        for i, row in enumerate(template.get("targets", [])):
+            yield ("template", key, i), row
+
+
+def legacy_targets(data):
+    # Older caches strictly validate the list of fields allowed on each goal.
+    for _, row in target_rows(data):
+        for goal in row:
+            if goal:
+                goal.pop("kg", None)
+                goal.pop("restSeconds", None)
+
+
+def retain_workout_fields(data, previous):
+    for key in ("preferences", "workouts", "measurements"):
+        if key not in data and key in previous:
+            data[key] = previous[key]
+    # The previous import editor reconstructs a set from its id, kg and reps.
+    # Keep the other half only for surviving ids. Never resurrect deleted sets.
+    segments = {s["id"]: s for s in previous.get("segments", [])}
+    for segment in data["segments"]:
+        old = segments.get(segment["id"])
+        if not old or old["day"] != segment["day"]:
+            continue
+        if "workoutId" in old:
+            segment.setdefault("workoutId", old["workoutId"])
+        entries = {s["id"]: s for s in old["sets"]}
+        for entry in segment["sets"]:
+            prior = entries.get(entry["id"])
+            if prior and "second" in prior:
+                entry.setdefault("second", prior["second"])
+    rows = dict(target_rows(previous))
+    for key, row in target_rows(data):
+        matched = reorder_targets(rows.get(key, []), [g["exercise"] if g else "" for g in row])
+        for goal, old in zip(row, matched):
+            if goal and old and goal["phase"] == old["phase"]:
+                for field in ("kg", "restSeconds"):
+                    if field in old:
+                        goal.setdefault(field, old[field])
+
+
+def valid_workouts(data):
+    prefs, workouts, measures = (data.get(k, {}) for k in ("preferences", "workouts", "measurements"))
+    if not all(isinstance(item, dict) for item in (prefs, workouts, measures)) or not valid_rest(prefs.get("restSeconds", 90)):
+        return False
+    try:
+        for key, record in workouts.items():
+            if not key or not isinstance(record, dict) or date.fromisoformat(record["day"]).isoformat() != record["day"]:
+                return False
+            start = datetime.fromisoformat(record["startedAt"].replace("Z", "+00:00"))
+            if record["endedAt"] is not None and datetime.fromisoformat(record["endedAt"].replace("Z", "+00:00")) < start:
+                return False
+        for day, values in measures.items():
+            if date.fromisoformat(day).isoformat() != day or not isinstance(values, dict):
+                return False
+            if not values.keys() <= {"weight", "fat", "chest", "arm", "waist"}:
+                return False
+            if not all(valid_weight(n) and n > 0 for n in values.values()) or values.get("fat", 0) > 100:
+                return False
+    except (KeyError, AttributeError, TypeError, ValueError):
+        return False
+    return True
+
+
 def valid_data(data):
     """Reject malformed envelopes and cross-profile records before persisting."""
-    if not isinstance(data, dict) or not valid_schedules(data):
+    if not isinstance(data, dict) or not valid_schedules(data) or not valid_workouts(data):
         return False
     p = data.get("profile")
     if not isinstance(p, dict) or not isinstance(p.get("id"), str) or not p["id"] or not isinstance(p.get("name"), str):
@@ -153,6 +231,8 @@ def valid_data(data):
         if not isinstance(sid, str) or not sid or sid in ids or not isinstance(segment.get("exercise"), str) or not isinstance(segment.get("day"), str):
             return False
         ids.add(sid)
+        if "workoutId" in segment and (not isinstance(segment["workoutId"], str) or not segment["workoutId"]):
+            return False
         sets = segment.get("sets")
         if not isinstance(sets, list):
             return False
@@ -163,8 +243,16 @@ def valid_data(data):
             eid, reps, weight = (entry.get(k) for k in ("id", "reps", "kg"))
             if not isinstance(eid, str) or not eid or eid in set_ids or type(reps) is not int or reps < 1:
                 return False
-            if weight is not None and (type(weight) not in (int, float) or not 0 <= weight < float("inf")):
+            if weight is not None and not valid_weight(weight):
                 return False
+            if "second" in entry:
+                part = entry["second"]
+                if not isinstance(part, dict) or type(part.get("reps")) is not int or part["reps"] < 1:
+                    return False
+                if "kg" not in part or (part["kg"] is not None and not valid_weight(part["kg"])):
+                    return False
+                if not isinstance(part.get("exercise", ""), str) or len(part.get("exercise", "")) > 128:
+                    return False
             set_ids.add(eid)
     return True
 
@@ -259,6 +347,8 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     row = db.execute("SELECT version,payload FROM profiles WHERE owner=?", (name,)).fetchone()
                     result = {"version":row[0],"data":json.loads(row[1])} if row else {"version":0,"data":None}
+                    if row and self.headers.get("X-Fitness-Workouts") != "1":
+                        legacy_targets(result["data"])
             return self.json(200,result)
         if route == "/fitness":
             return self.send_content(308,b"","text/plain",{"Location":PREFIX})
@@ -287,7 +377,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(401,{"error":"请先登录当前账号"})
         path = STATIC / name
         kind = {".js":"text/javascript",".webmanifest":"application/manifest+json"}.get(path.suffix) or mimetypes.guess_type(name)[0] or "application/octet-stream"
-        self.send_content(200,path.read_bytes(),kind,{"X-Fitness-Asset":"sessions-v1"},static=not private)
+        self.send_content(200,path.read_bytes(),kind,{"X-Fitness-Asset":"workout-v1.2.0"},static=not private)
 
     def login_page(self):
         nonce=secrets.token_urlsafe(24)
@@ -360,6 +450,8 @@ class Handler(BaseHTTPRequestHandler):
                 previous = json.loads(row[1]) if row else {}
                 try:
                     store_schedules(data, previous, self.headers.get("X-Fitness-Targets") != "1")
+                    if self.headers.get("X-Fitness-Workouts") != "1":
+                        retain_workout_fields(data, previous)
                     encoded = json.dumps(data,ensure_ascii=False,separators=(",",":"),sort_keys=True,allow_nan=False)
                     encoded.encode("utf-8")
                 except (TypeError,ValueError,RecursionError):

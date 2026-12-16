@@ -59,6 +59,21 @@ details summary { min-height: 44px; align-content: center; font-weight: 580; col
 .plan-list li { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: .6rem; padding: .55rem 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .plan-list li:last-child { border: 0; }
 .plan-list li > .row { margin-inline-start: auto; }
+.goal-link { display:flex; align-items:center; justify-content:space-between; gap:.75rem; width:100%; text-align:left; padding:.5rem 0; background:transparent; color:var(--ink); border-radius:6px; overflow-wrap:anywhere; }
+.goal-link span:first-child { flex:1; }
+.goal-link span:last-child { max-width:56%; color:var(--sub); font-size:.875rem; text-align:right; font-weight:450; }
+.goal-link:hover { background:var(--soft); }
+.goal-dialog { overflow-y:auto; max-height:90dvh; }
+.goal-dialog .between h2 { overflow-wrap:anywhere; }
+.goal-dialog details[open] .field { margin-top:.65rem; }
+.measure-grid, .goal-dialog .grid2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.8rem; }
+.week-totals { display:grid; grid-template-columns:repeat(3,1fr); padding:.85rem 0; margin:.6rem 0; border-radius:12px; background:var(--soft); }
+.week-totals div { text-align:center; font-size:.8125rem; color:var(--sub); }
+.week-totals div + div { border-inline-start:1px solid var(--rule); }
+.week-totals b { display:block; margin-top:.2rem; font-size:1.45rem; color:var(--ink); font-variant-numeric:tabular-nums; }
+.week-log span { flex:1; min-width:5rem; overflow-wrap:anywhere; color:var(--sub); font-size:.875rem; }
+.rest-setting { margin:.8rem 0 .5rem; }
+#measure-form { scroll-margin-top:1rem; }
 .icon-action { width: 44px; padding: .35rem; display: inline-grid; place-items: center; background: transparent; }
 .inline-form { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
 .inline-form .field { flex: 1; min-width: min(11rem,100%); }

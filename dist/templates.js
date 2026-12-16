@@ -1,4 +1,4 @@
-import {targetsForDate, reorderTargets, trainingRow} from './store.js?v=sessions1';
+import {targetsForDate, reorderTargets, trainingRow} from './store.js?v=workout120';
 
 const weekNames = ['周一','周二','周三','周四','周五','周六','周日'];
 function routine(name, rows) {
@@ -38,19 +38,31 @@ const examples = {
 };
 let kind = 'day', date = '', back = 'me', recurring = false, editor = null, owner = null;
 
-export function openTemplateScope(scope, target, origin = 'me') {
+export function openTemplateScope(scope, target, origin = 'me', repeat = origin === 'plan') {
   kind = scope === 'week' ? 'week' : 'day';
   date = target;
   back = ['me','today','plan'].includes(origin) ? origin : 'me';
-  recurring = kind === 'week' && back === 'plan';
+  recurring = kind === 'week' && repeat;
   editor = null;
 }
 
-function datesFor(day) {
-  if (kind === 'day') return [day];
+export function weekDates(day) {
   const start = new Date(day + 'T12:00:00Z');
   start.setUTCDate(start.getUTCDate() - (start.getUTCDay() + 6) % 7);
   return weekNames.map((_, index) => new Date(start.valueOf() + index * 86400000).toISOString().slice(0,10));
+}
+const datesFor = day => kind === 'day' ? [day] : weekDates(day);
+
+export function dayTemplates(data) {
+  return [...Object.values(data.templates).filter(t=>t.kind==='day'), ...examples.day].map(trainingTemplate);
+}
+
+export function saveWeekAsTemplate(ctx, repeat) {
+  openTemplateScope('week',ctx.day,'plan',repeat);
+  owner = ctx.store.username;
+  const data=ctx.store.data;
+  editor=makeEditor({name:'',days:targetDays(ctx,data),targets:targetRows(data)},'');
+  ctx.go('templates');
 }
 
 function targetDays(ctx, data) {
@@ -96,7 +108,7 @@ function dayDetail(ctx, names, goals) {
       phase = next;
     }
     html += '<div><dt>' + ctx.esc(name) + (goal?.note ? '<small>' + ctx.esc(goal.note) + '</small>' : '') +
-      '</dt><dd>' + ctx.esc(goal?.target || '—') + '</dd></div>';
+      '</dt><dd>' + ctx.esc(goalText(goal)) + '</dd></div>';
   });
   return html + '</dl>';
 }
@@ -121,25 +133,80 @@ function card(ctx, source, id, presetIndex) {
     (builtin ? '<button class="secondary" data-adapt' + address + '>另存为我的模板</button>' :
       '<button class="secondary" data-edit="' + key + '">编辑</button><button class="ghost" data-remove="' + key + '">删除</button>') + '</div></article>';
 }
+export function goalText(goal) {
+  const parts=[goal?.target];
+  if (goal?.kg != null) parts.push(goal.kg+' kg');
+  if (goal?.restSeconds != null) parts.push(goal.restSeconds ? '休息 '+goal.restSeconds+' 秒' : '不计时');
+  return parts.filter(Boolean).join(' · ') || '设置目标';
+}
+
+export function editGoal(ctx, exercise, previous, save) {
+  const dialog=document.createElement('dialog');
+  dialog.className='restore-dialog goal-dialog';
+  const [sets,reps,extra]=(previous?.target || '').match(/\d+/g) || [];
+  const field=(key,title,value,min,step='1')=>`<label class="field">${title}<input name="${key}" type="number"
+    inputmode="${step==='any'?'decimal':'numeric'}" min="${min}" step="${step}" value="${value??''}" placeholder="选填"></label>`;
+  dialog.innerHTML=`<form class="stack"><div class="between"><h2>${ctx.esc(exercise)}</h2><button type="button" data-dismiss class="ghost">取消</button></div>
+    <div class="grid2">${field('sets','目标组数',sets,1)}${field('reps','每组次数',reps,1)}</div>
+    <div class="grid2">${field('kg',/辅助|助力/.test(exercise)?'辅助重量 kg':'起始重量 kg',previous?.kg,0,'any')}${field('rest','组间休息（秒）',previous?.restSeconds,0)}</div>
+    <p class="muted small">休息留空时使用默认设置，填 0 关闭计时。</p>
+    <details ${extra?'open':''}><summary>双重量或组合动作</summary>${field('extra','第二段次数',extra,1)}</details>
+    <label class="field">动作提示<input name="note" maxlength="240" value="${ctx.esc(previous?.note || '')}" placeholder="选填"></label>
+    <button class="primary" type="submit">保存目标</button></form>`;
+  const form=dialog.querySelector('form');
+  form.elements.rest.max=3600;
+  form.elements.sets.max=500;
+  form.oninput=()=>form.elements.sets.setCustomValidity('');
+  form.onsubmit=e=>{
+    e.preventDefault();
+    const {sets,reps,extra,kg,rest,note}=Object.fromEntries(new FormData(form));
+    if (!!sets!==!!reps || (extra && !sets)) {
+      form.elements.sets.setCustomValidity('请同时填写组数和次数');
+      form.reportValidity();return;
+    }
+    const target=sets ? Number(sets)+' 组 × '+(extra?'（'+Number(reps)+'＋'+Number(extra)+'）':Number(reps))+' 次' : '';
+    const goal={exercise,phase:'formal',target};
+    if(kg!=='')goal.kg=Number(kg);
+    if(rest!=='')goal.restSeconds=Number(rest);
+    if(note.trim())goal.note=note.trim();
+    dialog.close();
+    save(!target && kg==='' && rest==='' && !goal.note ? null : goal);
+  };
+  dialog.querySelector('[data-dismiss]').onclick=()=>dialog.close();
+  dialog.onclose=()=>dialog.remove();
+  document.body.append(dialog);
+  dialog.showModal();
+}
+
+const parseNames=text=>text.split(/\r?\n/).map(n=>n.trim()).filter(Boolean);
+function editorRows(ctx,i) {
+  const names=parseNames(editor.texts[i]);
+  const goals=reorderTargets(editor.targets[i] || [],names,editor.names[i]);
+  return names.map((name,j)=>`<button type="button" class="goal-link" data-goal="${j}"><span>${ctx.esc(name)}</span><span>${ctx.esc(goalText(goals[j]))} ›</span></button>`).join('');
+}
 function editorMarkup(ctx) {
   return '<form class="card stack template-editor" data-editor><h2>' + (editor.id ? '编辑模板' : '新建模板') + '</h2>' +
     '<label class="field">模板名称<input name="name" maxlength="80" required value="' + ctx.esc(editor.name) + '"></label>' +
-    '<p class="muted small">每行填写一个动作，留空表示休息。</p>' +
+    '<p class="muted small">每行一个动作，留空表示休息。点下方动作可改组数、次数、重量和休息时间。</p>' +
     editor.texts.map((value,i) => '<label class="field">' + (kind === 'week' ? weekNames[i] : '动作') +
-      '<textarea data-slot="' + i + '" rows="' + (kind === 'week' ? 2 : 4) + '">' + ctx.esc(value) + '</textarea></label>').join('') +
+      '<textarea data-slot="' + i + '" rows="' + (kind === 'week' ? 2 : 4) + '">' + ctx.esc(value) + '</textarea></label>' +
+      '<div data-goals="'+i+'">'+editorRows(ctx,i)+'</div>').join('') +
     '<div class="row"><button class="primary" type="submit">保存模板</button><button class="secondary" type="button" data-cancel>取消</button></div></form>';
 }
-function beginEdit(ctx, source, id = '') {
+function makeEditor(source,id) {
   const template = trainingTemplate(source);
-  editor = {id, original:id ? copy(source) : null, name:template.name,
+  return {id, original:id ? copy(source) : null, name:template.name,
     texts:template.days.map(names=>names.join('\n')), names:copy(template.days), targets:copy(template.targets || [])};
+}
+function beginEdit(ctx, source, id = '') {
+  editor=makeEditor(source,id);
   ctx.refresh();
   ctx.root.querySelector('[data-editor] input')?.focus();
 }
 function saveEditor(ctx) {
   const name = editor.name.trim();
   if (!name) return ctx.toast('请输入模板名称');
-  const days = editor.texts.map(v => v.split(/\r?\n/).map(n=>n.trim()).filter(Boolean));
+  const days = editor.texts.map(parseNames);
   const saved = {kind, name, days};
   const targets = days.map((names,i)=>reorderTargets(editor.targets[i] || [],names,editor.names[i]));
   if (targets.some(row=>row.some(Boolean))) saved.targets = targets;
@@ -210,7 +277,22 @@ export function renderTemplates(ctx) {
   if (editor) {
     const form = el.querySelector('[data-editor]');
     form.elements.name.oninput = e=>{editor.name=e.target.value};
-    form.querySelectorAll('[data-slot]').forEach(field=>field.oninput=()=>{editor.texts[Number(field.dataset.slot)]=field.value});
+    form.querySelectorAll('[data-slot]').forEach(field=>{
+      const i=Number(field.dataset.slot);
+      const area=form.querySelector('[data-goals="'+i+'"]');
+      field.oninput=()=>{editor.texts[i]=field.value;area.innerHTML=editorRows(ctx,i)};
+      area.onclick=e=>{
+        const b=e.target.closest('[data-goal]');
+        if(!b)return;
+        const index=Number(b.dataset.goal);
+        const names=parseNames(editor.texts[i]);
+        const row=reorderTargets(editor.targets[i] || [],names,editor.names[i]);
+        editGoal(ctx,names[index],row[index],goal=>{
+          row[index]=goal;editor.names[i]=names;editor.targets[i]=row;
+          ctx.refresh();
+        });
+      };
+    });
     form.onsubmit = e=>{e.preventDefault(); saveEditor(ctx)};
     el.querySelector('[data-cancel]').onclick=()=>{editor=null;ctx.refresh()};
     return;

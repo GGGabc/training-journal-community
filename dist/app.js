@@ -1,12 +1,12 @@
-import {createStore, planForDate, preferredServer, saveServer, trainingRow} from './store.js?v=sessions1';
-import {renderToday, renderHistory, focusImportedSegment} from './training.js?v=sessions1';
-import {renderImport} from './importer.js?v=sessions1';
-import {renderLogin} from './login.js?v=sessions1';
-import {renderTemplates, openTemplateScope} from './templates.js?v=sessions1';
+import {renderPlan, weekSummary, renderMeasurements} from './planner.js?v=workout120';
+import {createStore, planForDate, preferredServer, saveServer, trainingRow} from './store.js?v=workout120';
+import {renderToday, renderHistory, focusImportedSegment} from './training.js?v=workout120';
+import {renderImport} from './importer.js?v=workout120';
+import {renderLogin} from './login.js?v=workout120';
+import {renderTemplates, openTemplateScope} from './templates.js?v=workout120';
 const root = document.querySelector('#content');
 const statusButton = document.querySelector('#sync-label');
 const toastBox = document.querySelector('#toast');
-const weekdays = ['一','二','三','四','五','六','日'];
 const paths = {
   today:'<path d="m7 7 10 10M3 8l5-5m8 18 5-5M2 5l3-3m14 20 3-3M4 11l7-7m2 16 7-7"/>',
   history:'<path d="M3 11a9 9 0 1 1 2.5 7M3 4v7h7m2-4v6l4 2"/>',
@@ -23,14 +23,13 @@ const icon = name => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true">${
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => globalThis.crypto.randomUUID?.() || [...crypto.getRandomValues(new Uint8Array(16))].map(n=>n.toString(16).padStart(2,'0')).join('');
 const trainingDay = (when = new Date()) => new Date(new Date(when).getTime() + 7*3600000).toISOString().slice(0,10);
-const dayIndex = day => (new Date(day+'T12:00:00Z').getUTCDay()+6)%7;
-const titles = {today:'今日训练',history:'历史',me:'我的',import:'粘贴导入',plan:'每周计划',templates:'训练模板',sync:'设备与同步',backup:'数据备份',profile:'个人资料',install:'添加到主屏幕'};
+const titles = {today:'今日训练',history:'历史',me:'我的',import:'粘贴导入',measurements:'身体记录',plan:'每周计划',templates:'训练模板',sync:'设备与同步',backup:'数据备份',profile:'个人资料',install:'添加到主屏幕'};
 const statusNames={synced:'已同步',pending:'待同步',conflict:'同步冲突',syncing:'同步中',error:'同步异常'};
 const authKey='training-journal.session.v2',logoutKey='training-journal.logout.v2';
 let userSession=null,checkId=0,conflictShown=false,loginVisible=false;
 const accountHost=['/fitness/','/fitness/index.html'].includes(location.pathname);
 if(/^#pair=/.test(location.hash)||new URLSearchParams(location.search).has('pair'))history.replaceState(null,'',location.pathname);
-let activeDay = trainingDay(), selectedDay = dayIndex(activeDay), editingOrder = false, lastPage = '', toastTimer;
+let activeDay = trainingDay(), lastPage = '', toastTimer;
 let installPrompt = null, store, lastData, needsRender=false;
 function toast(message) {
   clearTimeout(toastTimer);
@@ -87,13 +86,23 @@ function link(key,title,value,glyph) {
 function baseEvents() {
   root.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>b.dataset.go==='templates'?openTemplates():go(b.dataset.go));
 }
-function renderMine() {
+function renderMine(ctx) {
   const d=store.data, name=d.profile.name||'我的训练';
   const num=d.plan.filter((names,i)=>trainingRow(names,d.weekTargets[i]).names.length).length;
   root.innerHTML=`<div class="narrow"><header class="page-heading"><h1>我的</h1></header>
     <section class="card"><div class="person"><span class="avatar" aria-hidden="true">${esc([...name][0])}</span><div><small class="muted">登录账号 · ${esc(store.username)}</small><strong>${esc(name)}</strong></div><button class="ghost" style="margin-left:auto" data-go="profile">编辑</button></div></section>
-    <section class="card"><h2>训练设置</h2>${link('plan','每周训练计划',num?'已安排 '+num+' 天':'安排每天的动作','plan')}${link('templates','训练模板','日模板 / 周模板','templates')}<div class="list-row"><span>训练日换日</span><small class="muted">UTC+8 · 凌晨 1:00</small></div></section>
-    <section class="card"><h2>我的设备</h2>${link('sync','设备与同步',statusNames[store.getSyncInfo().status],'sync')}${link('backup','数据备份','导出 / 恢复','save')}${link('install','添加到主屏幕','iPhone / 安卓','device')}</section><button id="sign-out" class="ghost">退出或切换账号</button></div>`;
+    ${weekSummary(ctx)}
+    <section class="card"><h2>训练设置</h2>${link('plan','每周训练计划',num?'每周重复 '+num+' 天':'安排每天的动作','plan')}${link('templates','训练模板','日模板 / 周模板','templates')}${link('measurements','身体记录','体重 / 体脂 / 围度','me')}
+      <form class="inline-form rest-setting" id="rest-setting"><label class="field">默认组间休息（秒）<input name="seconds" type="number" min="0" max="3600" required inputmode="numeric" step="1" value="${d.preferences.restSeconds??90}"></label><button class="secondary">保存</button></form>
+      <p class="muted small">填 0 关闭计时。动作里设置的休息时间优先。</p>
+      <div class="list-row"><span>训练日换日</span><small class="muted">UTC+8 · 凌晨 1:00</small></div></section>
+    <section class="card"><h2>我的设备</h2>${link('sync','设备与同步',statusNames[store.getSyncInfo().status],'sync')}${link('backup','数据备份','导出 / 恢复','save')}${link('install','添加到主屏幕','iPhone / 安卓','device')}</section><button id="sign-out" class="ghost">退出或切换账号</button><p class="muted small">训练手记 v1.2.0</p></div>`;
+  root.querySelector('#rest-setting').onsubmit=e=>{
+    e.preventDefault();
+    const seconds=e.target.elements.seconds.valueAsNumber;
+    if(store.change(next=>{next.preferences.restSeconds=seconds}))toast(seconds?'已保存休息时间':'已关闭默认计时');
+    else toast('保存失败，请检查同步状态');
+  };
   root.querySelector('#sign-out').onclick=signOut;
   baseEvents();
 }
@@ -106,44 +115,6 @@ function renderProfile() {
     if(!name){toast('请输入昵称');return}
     if(store.change(d=>{d.profile.name=name})){toast('昵称已保存');go('me')}
   };
-}
-function renderPlan() {
-  const d=store.data, schedule=d.plan.map((names,i)=>trainingRow(names,d.weekTargets[i]));
-  const list=schedule[selectedDay].names;
-  const week=weekdays.map((n,i)=>`<button data-day="${i}" aria-label="周${n}，${schedule[i].names.length} 个动作" aria-pressed="${i===selectedDay}"><strong>${n}</strong><span class="day-count">${schedule[i].names.length?schedule[i].names.length+'项':'休'}</span></button>`).join('');
-  const action=(key,title,idx,glyph,disabled=false)=>`<button class="icon-action" data-order="${key}" data-index="${idx}" aria-label="${title}${esc(list[idx])}" ${disabled?'disabled':''}>${icon(glyph)}</button>`;
-  const items=list.map((n,i)=>`<li><span class="sequence"><b>${String(i+1).padStart(2,'0')}</b>${esc(n)}</span>${editingOrder?'<div class="row">'+action('up','上移',i,'up',i===0)+action('down','下移',i,'down',i===list.length-1)+action('remove','移除',i,'remove')+'</div>':''}</li>`).join('');
-  root.innerHTML=`<div class="narrow">${heading('每周计划')}<section class="card stack"><div class="week-strip" role="group" aria-label="选择星期">${week}</div>
-    <div class="between"><h2>周${weekdays[selectedDay]}的动作</h2>${list.length?`<button class="ghost" id="edit-order">${editingOrder?'完成编辑':'编辑顺序'}</button>`:''}</div>
-    ${items?`<ol class="plan-list">${items}</ol>`:'<p class="empty">当天未安排动作，可以留作休息日。</p>'}
-    <form class="inline-form"><label class="field">添加动作<input name="exercise" maxlength="80" required list="known-exercises" placeholder="输入动作名称或选择常用动作" autocomplete="off"></label><datalist id="known-exercises">${d.exercises.map(n=>`<option value="${esc(n)}"></option>`).join('')}</datalist><button class="primary">添加到周${weekdays[selectedDay]}</button></form>
-    <p class="muted small">每周重复这份安排。实际完成的组在「今日」记录。</p><button type="button" class="secondary" id="week-templates">使用周模板</button></section></div>`;
-  baseEvents();
-  root.querySelector('#week-templates').onclick=()=>openTemplates('week',activeDay);
-  root.querySelectorAll('[data-day]').forEach(b=>b.onclick=()=>{selectedDay=Number(b.dataset.day);editingOrder=false;render()});
-  const edit=root.querySelector('#edit-order');if(edit)edit.onclick=()=>{editingOrder=!editingOrder;render()};
-  root.querySelector('form').onsubmit=e=>{
-    e.preventDefault();const n=e.target.elements.exercise.value.trim();if(!n){toast('请输入动作名称');return}
-    if(store.change(data=>{data.plan[selectedDay].push(n);if(!data.exercises.includes(n))data.exercises.push(n)})){render();toast('已添加到周'+weekdays[selectedDay])}
-  };
-  root.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{
-    const position=Number(b.dataset.index),key=b.dataset.order;
-    if(store.change(data=>{
-      const rows=data.plan[selectedDay], goals=data.weekTargets[selectedDay];
-      const {indices}=trainingRow(rows,goals);
-      const idx=indices[position];
-      if(idx===undefined || rows[idx]!==list[position])return;
-      if(key==='remove'){
-        rows.splice(idx,1);
-        goals?.splice(idx,1);
-      }else{
-        const next=indices[position+(key==='up'?-1:1)];
-        if(next===undefined)return;
-        [rows[idx],rows[next]]=[rows[next],rows[idx]];
-        if(goals)[goals[idx],goals[next]]=[goals[next],goals[idx]];
-      }
-    }))render();
-  });
 }
 function ask(title,detail,yes) {
   const dlg=document.createElement('dialog');dlg.className='restore-dialog';
@@ -216,7 +187,7 @@ function render() {
   document.querySelectorAll('[data-nav]').forEach(a=>a.dataset.nav===tab?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
   const ctx={root,store,go,refresh:render,toast,ask,openImport:()=>go('import'),openTemplates,
     planForDay:(date,data=ctx.store.data)=>planForDate(data,date),onImportSaved:id=>focusImportedSegment(ctx,id),day:activeDay,esc,uid,trainingDay,icon};
-  const views={today:renderToday,history:renderHistory,import:renderImport,me:renderMine,profile:renderProfile,plan:renderPlan,templates:renderTemplates,sync:renderSync,backup:renderBackup,install:renderInstall};
+  const views={today:renderToday,history:renderHistory,import:renderImport,me:renderMine,profile:renderProfile,measurements:renderMeasurements,plan:renderPlan,templates:renderTemplates,sync:renderSync,backup:renderBackup,install:renderInstall};
   views[page](ctx);
   if(lastPage!==page){window.scrollTo(0,0);lastPage=page}
   updateStatus();
@@ -261,7 +232,7 @@ function activate(identity){
     if(!live(identity))return;
     writeLocal(authKey,null);waiting('正在确认登录状态…');void checkSession();
   }});
-  lastPage='';selectedDay=dayIndex(trainingDay());editingOrder=false;render();
+  lastPage='';render();
 }
 async function api(path, options={}){
   const ctrl=new AbortController(),t=setTimeout(()=>ctrl.abort(),9000);
@@ -337,10 +308,10 @@ else{
   const link=document.createElement('a');link.href=preferredServer();link.rel='noreferrer';link.textContent='打开训练手记';root.append(link);serverControl(root);
 }
 if('serviceWorker' in navigator&&window.isSecureContext) {
-  navigator.serviceWorker.register('./sw.js?v=sessions1').then(reg=>{
+  navigator.serviceWorker.register('./sw.js?v=workout120').then(reg=>{
     const watch=worker=>{if(worker)worker.addEventListener('statechange',()=>{if(worker.state==='redundant'&&!reg.active){offlineState='error';reportOffline()}})};
     watch(reg.installing);
-    const current=()=>navigator.serviceWorker.controller?.scriptURL.endsWith('/sw.js?v=sessions1');
+    const current=()=>navigator.serviceWorker.controller?.scriptURL.endsWith('/sw.js?v=workout120');
     if(current())return;
     return new Promise(resolve=>{
       const changed=()=>{if(current()){navigator.serviceWorker.removeEventListener('controllerchange',changed);resolve()}};

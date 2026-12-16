@@ -1,0 +1,6 @@
+# Reproducible release files on Windows and Linux. Keep historical CSS bytes intact.
+* text=auto eol=lf
+*.css -text
+server/*.md -text
+*.apk binary
+*.png binary
