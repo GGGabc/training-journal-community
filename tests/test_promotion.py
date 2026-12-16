@@ -85,7 +85,7 @@ class Promotion(unittest.TestCase):
                "head_sha": self.base, "path": ".github/workflows/promote.yml"}
         jobs = [{"name": name, "conclusion": "success"} for name in (
             "select", "recheck / Full regression", "recheck / Isolated release smoke",
-            "recheck / Training journal checks", "Verified release candidate")]
+            "recheck / Training journal checks", "Operation preflight", "Publish release authorization")]
         check = lambda: promotion.verified_release(run, "test/app", self.base, jobs)
         self.assertEqual(check(), "v1.2.2")
         for key, wrong in (("head_repository", {"full_name": "other/fork"}), ("head_branch", "test"),
@@ -95,7 +95,11 @@ class Promotion(unittest.TestCase):
                 check()
         with patch.dict(jobs[2], conclusion="skipped"), self.assertRaises(SystemExit):
             check()
-        with patch.dict(jobs[-1], name="Operation preflight"):
+        with patch.dict(jobs[-2], conclusion="cancelled"), self.assertRaises(SystemExit):
+            check()
+        with patch.dict(jobs[-1], conclusion="skipped"):
+            self.assertIsNone(check())
+        with patch.dict(jobs[-1], name="Other job"):
             self.assertIsNone(check())
         self.assertEqual(self.writes, [])
 

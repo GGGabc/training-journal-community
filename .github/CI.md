@@ -8,4 +8,4 @@
 
 仓库规则由 GitHub 保存。其他仓库复制工作流后还需要自行配置主分支和标签规则。公开源码发布不操作任何自托管服务器。
 
-正式发布分两步。授权工作流结束后，[Publish verified release](https://github.com/GGGabc/training-journal-community/actions/workflows/publish.yml) 只接受本仓库 main 的已成功授权，按同一运行与尝试编号检查明细和提交，预演及合并均不会创建标签。
+正式发布分两步。发布复检通过后，独立任务使用 GitHub Actions 令牌向该次 main 提交写入 Verified release candidate 状态并附上复检链接。预演和合并均不写入这个状态。授权工作流结束后，[Publish verified release](https://github.com/GGGabc/training-journal-community/actions/workflows/publish.yml) 只接受本仓库 main 的已成功授权，按同一运行与尝试编号检查明细和提交。
