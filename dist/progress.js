@@ -1,4 +1,4 @@
-import {isAssisted, splitExercises} from './sets.js?v=workout120';
+import {isAssisted, splitExercises} from './sets.js?v=workout121';
 
 const pickKey = (day, exercise) => day + '|' + exercise;
 

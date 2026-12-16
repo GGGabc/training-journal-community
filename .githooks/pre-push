@@ -1,0 +1,12 @@
+#!/bin/sh
+# Optional local safeguard. Do not replace an existing hook when installing.
+while read -r local_ref local_sha remote_ref remote_sha
+do
+  case "$remote_ref" in
+    refs/heads/main|refs/tags/v*)
+      echo "Direct push to $remote_ref blocked. Use a topic branch and Verified merge or release." >&2
+      exit 1
+      ;;
+  esac
+done
+exit 0

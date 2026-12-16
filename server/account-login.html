@@ -12,8 +12,8 @@
   <link rel="icon" href="/fitness/icon-192.png">
   <link rel="apple-touch-icon" href="/fitness/icon-180.png">
   <link rel="manifest" href="/fitness/manifest.webmanifest">
-  <link rel="stylesheet" href="/fitness/theme.css?v=workout120">
-  <link data-journal-login rel="stylesheet" href="/fitness/login.css?v=workout120">
+  <link rel="stylesheet" href="/fitness/theme.css?v=workout121">
+  <link data-journal-login rel="stylesheet" href="/fitness/login.css?v=workout121">
 </head>
 <body class="login-page">
   <header class="mast"><div><img src="/fitness/icon-192.png" width="38" height="38" alt="">训练手记</div></header>
@@ -21,7 +21,7 @@
   <p id="android-install"><a href="/fitness/android/training-journal.apk" download>下载安卓版 APK</a></p>
   <noscript>请开启 JavaScript 后登录训练手记。</noscript>
   <script type="module" nonce="{{nonce}}">
-    import { renderLogin } from '/fitness/login.js?v=workout120';
+    import { renderLogin } from '/fitness/login.js?v=workout121';
     document.getElementById('android-install').hidden = /TrainingJournalAndroid\/|iPhone|iPad|iPod/.test(navigator.userAgent);
     async function retirePairingWorker() {
       if (!('serviceWorker' in navigator)) return;
@@ -30,7 +30,7 @@
       const worker = registration.active || registration.waiting || registration.installing;
       if (!worker) return;
       const source = new URL(worker.scriptURL);
-      if (source.pathname !== '/fitness/sw.js' || ['workout120','sessions1','records1','plans1','accounts1'].includes(source.searchParams.get('v'))) return;
+      if (source.pathname !== '/fitness/sw.js' || ['workout121','workout120','sessions1','records1','plans1','accounts1'].includes(source.searchParams.get('v'))) return;
       await registration.unregister();
       const prefix = 'fitness-device-shell-training-journal-';
       const names = await caches.keys();

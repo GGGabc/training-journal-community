@@ -1,6 +1,6 @@
-import {trainingRow, reorderTargets, planForDate, targetsForDate} from './store.js?v=workout120';
-import {dayTemplates, weekDates, editGoal, goalText, openTemplateScope, saveWeekAsTemplate} from './templates.js?v=workout120';
-import {planProgress} from './workout.js?v=workout120';
+import {trainingRow, reorderTargets, planForDate, targetsForDate} from './store.js?v=workout121';
+import {dayTemplates, weekDates, editGoal, goalText, openTemplateScope, saveWeekAsTemplate} from './templates.js?v=workout121';
+import {planProgress} from './workout.js?v=workout121';
 
 const days = ['周一','周二','周三','周四','周五','周六','周日'];
 let owner, selected, repeat = false, sorting = false;

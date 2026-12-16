@@ -1,0 +1,107 @@
+name: Verified merge or release
+
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: '操作（merge 合并 PR，release 发布 GitHub 正式版）'
+        type: choice
+        required: true
+        options: [merge, release]
+      target:
+        description: 'PR 编号或新版本号（如 v1.2.2）'
+        type: string
+        required: true
+      preview:
+        description: '仅核对和测试，不合并、不创建标签或版本'
+        type: boolean
+        default: true
+        required: true
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: verified-promotion
+  cancel-in-progress: false
+
+env:
+  OPERATION: ${{ inputs.operation }}
+  TARGET: ${{ inputs.target }}
+
+jobs:
+  select:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    outputs:
+      sha: ${{ steps.select.outputs.sha }}
+    steps:
+      - name: Require main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Validate request and pin commit
+        id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PHASE: select
+        run: python3 -I .github/scripts/promotion.py
+
+  recheck:
+    needs: select
+    permissions:
+      contents: read
+    uses: ./.github/workflows/quality.yml
+    with:
+      candidate: ${{ needs.select.outputs.sha }}
+
+  authorization:
+    # A skipped/preview run must never satisfy the required release context.
+    name: ${{ inputs.operation == 'release' && !inputs.preview && github.ref == 'refs/heads/main' && needs.recheck.result == 'success' && 'Verified release candidate' || 'Operation preflight' }}
+    needs: [select, recheck]
+    if: always()
+    permissions: {}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Require the exact tested main commit for release
+        env:
+          SELECTED: ${{ needs.select.outputs.sha }}
+          RESULT: ${{ needs.recheck.result }}
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$RESULT" = success
+          test -n "$SELECTED"
+          if [[ "$OPERATION" == release ]]; then
+            test "$SELECTED" = "$GITHUB_SHA"
+          fi
+
+  promote:
+    needs: [select, recheck, authorization]
+    if: >-
+      github.ref == 'refs/heads/main' && !inputs.preview &&
+      needs.select.result == 'success' && needs.recheck.result == 'success' && needs.authorization.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+      actions: write
+    steps:
+      - name: Check out only the original main workflow scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - name: Reject changed refs and apply verified operation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PHASE: promote
+          TESTED_SHA: ${{ needs.select.outputs.sha }}
+          TEST_RESULT: ${{ needs.recheck.result }}
+        run: python3 -I .github/scripts/promotion.py

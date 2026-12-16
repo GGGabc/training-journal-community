@@ -56,6 +56,22 @@ def valid_weight(value):
     return type(value) in (int, float) and 0 <= value < float("inf")
 
 
+def valid_day(value):
+    """Require a real calendar date in exactly the format used by the mobile store."""
+    try:
+        return isinstance(value, str) and date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def valid_part(part):
+    # A bodyweight / unspecified load is explicit JSON null. Missing kg cannot
+    # round-trip through the mobile store. Apply the same rules to both parts.
+    return (isinstance(part, dict) and "kg" in part and
+            (part["kg"] is None or valid_weight(part["kg"])) and
+            type(part.get("reps")) is int and 1 <= part["reps"] <= 2**53 - 1)
+
+
 def valid_rest(value):
     return type(value) is int and 0 <= value <= 3600
 
@@ -108,10 +124,7 @@ def valid_schedules(data):
     if not isinstance(dated, dict) or not isinstance(templates, dict):
         return False
     for key, names in dated.items():
-        try:
-            if date.fromisoformat(key).isoformat() != key or not actions(names):
-                return False
-        except (TypeError, ValueError):
+        if not valid_day(key) or not actions(names):
             return False
     for key, item in templates.items():
         if key in ("constructor", "__proto__", "prototype") or not re.fullmatch(r"[a-zA-Z0-9_-]{1,90}", key) or not isinstance(item, dict):
@@ -131,12 +144,8 @@ def valid_schedules(data):
             return False
         if key == "weekTargets" and not all(re.fullmatch(r"[0-6]", day) for day in rows):
             return False
-        if key == "dayTargets":
-            try:
-                if not all(date.fromisoformat(day).isoformat() == day for day in rows):
-                    return False
-            except (TypeError, ValueError):
-                return False
+        if key == "dayTargets" and not all(valid_day(day) for day in rows):
+            return False
     return True
 
 
@@ -192,13 +201,13 @@ def valid_workouts(data):
         return False
     try:
         for key, record in workouts.items():
-            if not key or not isinstance(record, dict) or date.fromisoformat(record["day"]).isoformat() != record["day"]:
+            if not key or not isinstance(record, dict) or not valid_day(record["day"]):
                 return False
             start = datetime.fromisoformat(record["startedAt"].replace("Z", "+00:00"))
             if record["endedAt"] is not None and datetime.fromisoformat(record["endedAt"].replace("Z", "+00:00")) < start:
                 return False
         for day, values in measures.items():
-            if date.fromisoformat(day).isoformat() != day or not isinstance(values, dict):
+            if not valid_day(day) or not isinstance(values, dict):
                 return False
             if not values.keys() <= {"weight", "fat", "chest", "arm", "waist"}:
                 return False
@@ -228,7 +237,10 @@ def valid_data(data):
         if not isinstance(segment, dict) or segment.get("profileId") != p["id"] or segment.get("kind") not in ("formal", "rehab"):
             return False
         sid = segment.get("id")
-        if not isinstance(sid, str) or not sid or sid in ids or not isinstance(segment.get("exercise"), str) or not isinstance(segment.get("day"), str):
+        exercise = segment.get("exercise")
+        if not isinstance(sid, str) or not sid or sid in ids or not valid_day(segment.get("day")):
+            return False
+        if not isinstance(exercise, str) or not re.search(r"[^\s\ufeff]", exercise):
             return False
         ids.add(sid)
         if "workoutId" in segment and (not isinstance(segment["workoutId"], str) or not segment["workoutId"]):
@@ -238,18 +250,14 @@ def valid_data(data):
             return False
         set_ids = set()
         for entry in sets:
-            if not isinstance(entry, dict):
+            if not valid_part(entry):
                 return False
-            eid, reps, weight = (entry.get(k) for k in ("id", "reps", "kg"))
-            if not isinstance(eid, str) or not eid or eid in set_ids or type(reps) is not int or reps < 1:
-                return False
-            if weight is not None and not valid_weight(weight):
+            eid = entry.get("id")
+            if not isinstance(eid, str) or not eid or eid in set_ids:
                 return False
             if "second" in entry:
                 part = entry["second"]
-                if not isinstance(part, dict) or type(part.get("reps")) is not int or part["reps"] < 1:
-                    return False
-                if "kg" not in part or (part["kg"] is not None and not valid_weight(part["kg"])):
+                if not valid_part(part):
                     return False
                 if not isinstance(part.get("exercise", ""), str) or len(part.get("exercise", "")) > 128:
                     return False
@@ -377,7 +385,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json(401,{"error":"请先登录当前账号"})
         path = STATIC / name
         kind = {".js":"text/javascript",".webmanifest":"application/manifest+json"}.get(path.suffix) or mimetypes.guess_type(name)[0] or "application/octet-stream"
-        self.send_content(200,path.read_bytes(),kind,{"X-Fitness-Asset":"workout-v1.2.0"},static=not private)
+        self.send_content(200,path.read_bytes(),kind,{"X-Fitness-Asset":"workout-v1.2.1"},static=not private)
 
     def login_page(self):
         nonce=secrets.token_urlsafe(24)

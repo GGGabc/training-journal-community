@@ -1,12 +1,12 @@
-const VERSION = 'training-journal-workout-v1.2.0';
+const VERSION = 'training-journal-workout-v1.2.1';
 const scope=new URL(self.registration.scope);
 const protectedHost=scope.pathname==='/fitness/';
 const cacheName=protectedHost?'fitness-device-shell-'+VERSION:VERSION;
 const files = [
-  './index.html','./theme.css?v=workout120','./style.css','./training.css','./importer.css',
-  './app.js?v=workout120','./store.js?v=workout120','./training.js?v=workout120','./importer.js?v=workout120',
-  './sets.js?v=workout120','./workout.js?v=workout120','./progress.js?v=workout120','./planner.js?v=workout120',
-  './templates.js?v=workout120','./login.js?v=workout120','./login.css',
+  './index.html','./theme.css?v=workout121','./style.css','./training.css','./importer.css',
+  './app.js?v=workout121','./store.js?v=workout121','./training.js?v=workout121','./importer.js?v=workout121',
+  './sets.js?v=workout121','./workout.js?v=workout121','./progress.js?v=workout121','./planner.js?v=workout121',
+  './templates.js?v=workout121','./login.js?v=workout121','./login.css',
   './manifest.webmanifest','./icon-180.png','./icon-192.png','./icon-512.png'
 ];
 const urls=new Set(files.map(name=>new URL(name,self.registration.scope).href));
@@ -28,16 +28,17 @@ self.addEventListener('message',event=>{
 });
 self.addEventListener('install',event=>{
   event.waitUntil((async()=>{
+    const existed=await caches.has(cacheName);
     const cache=await caches.open(cacheName);
     const requests=files.map(url=>new Request(new URL(url,self.registration.scope),{cache:'reload',credentials:'same-origin'}));
     if(protectedHost){
       const writes=await Promise.allSettled(requests.map(async req=>{
         const response=await fetch(req);
-        if(!response.ok || response.redirected || response.headers.get('X-Fitness-Asset')!=='workout-v1.2.0')throw new Error('未取得完整的账号版资源');
+        if(!response.ok || response.redirected || response.headers.get('X-Fitness-Asset')!=='workout-v1.2.1')throw new Error('未取得完整的账号版资源');
         await cache.put(req,response);
       }));
       const failed=writes.find(item=>item.status==='rejected');
-      if(failed){await caches.delete(cacheName);throw failed.reason}
+      if(failed){if(!existed)await caches.delete(cacheName);throw failed.reason}
     }else{
       await cache.addAll(requests);
     }
@@ -62,7 +63,7 @@ self.addEventListener('fetch',event=>{
       event.respondWith((async()=>{
         try{
           const live=await fetch(req,{cache:'no-store'});
-          if(live.status<500 && live.headers.get('X-Fitness-Asset')!=='workout-v1.2.0'){
+          if(live.status<500 && live.headers.get('X-Fitness-Asset')!=='workout-v1.2.1'){
             if(live.status===401 || live.headers.get('X-Fitness-Asset')==='account-login-v1')await setLock(true);
             return live;
           }

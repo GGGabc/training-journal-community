@@ -1,11 +1,16 @@
-import {formatSet, isAssisted, splitExercises} from './sets.js?v=workout120';
+import {formatSet, isAssisted, splitExercises} from './sets.js?v=workout121';
 
 // A batch has one training date. Keep the original paste until the entire batch commits.
 const draftKey = account => 'training-journal.import.account.v2.'+encodeURIComponent(account);
 const SAMPLE = '宽距高位下拉 4×15 2组40kg 2组35kg（尽量保持行程）\n窄距高位下拉 4×15 2组40kg 2组35kg';
 const MAX_SETS = 500;
+const PARSER_VERSION = 2;
 const notePattern = /[（(](?:[^()（）]|[（(][^()（）]*[）)])*[）)]/gu;
 const datePattern = /(?:(\d{4})\s*(?:年|[-/])\s*)?(\d{1,2})\s*(?:月|[-/])\s*(\d{1,2})(?:\s*[日号])?|今天|今日|昨天|昨日|前天|明天|后天/gu;
+const weekdayPattern = '(?:周|星期|礼拜)([一二三四五六日天])';
+const optionalClock = '(?:[\\sT,]*(\\d+:\\d+(?::\\d+)?))?';
+const calendarStamp = new RegExp('('+datePattern.source+')(?:\\s*'+weekdayPattern+')?'+optionalClock+'(?:\\s*'+weekdayPattern+')?', 'gu');
+const weekdayStamp = new RegExp('(上|本|这|下)?'+weekdayPattern+optionalClock,'gu');
 const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 function localDateParts(y,m,d) {
   const t = new Date(Date.UTC(y,m-1,d));
@@ -17,38 +22,47 @@ function dateShift(day,delta) {
   return t.toISOString().slice(0,10);
 }
 function withoutDates(line, today, dates, errors) {
+  function addDate(label,day,clock,calendarDay) {
+    if (!day || (clock && !/^(?:[01]?\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(clock))) {
+      errors.push('日期或时间无效：'+label.trim());
+      return;
+    }
+    // Relative words such as 昨天 name a training day. Calendar dates and
+    // weekdays with a wall time use the UTC+8 01:00 training-day boundary.
+    dates.add(calendarDay && clock && /^0{1,2}:/.test(clock) ? dateShift(day,-1) : day);
+  }
   line=line.replace(/(\d{4})\.(\d{1,2})\.(\d{1,2})(?!\d)/g,'$1-$2-$3')
     .replace(/^(\s*(?:[*•-]\s*)?)(\d{1,2})\.(\d{1,2})(?=\s|[，,：:])/u,'$1$2月$3日');
-  const text=line.replace(new RegExp('('+datePattern.source+')(?:[ T，,]*(\\d{1,2})[:：](\\d{2})(?::\\d{2})?)?(?:\\s*(?:周|星期|礼拜)([一二三四五六日天]))?', 'gu'),
-    (full,token,y,m,d,hour,minute,weekday,offset) => {
+  const text=line.replace(calendarStamp,
+    (full,token,y,m,d,before,clock,after,offset) => {
       if (offset > 0 && /\d/.test(line[offset-1])) return full;
+      // A number followed by a negative weight (8 -5kg) is not a date.
+      if (m && !y && /^\s*(?:kgs?|千克|公斤|次|组)/iu.test(line.slice(offset+full.length))) return full;
       let day;
       if (m !== undefined) day=localDateParts(y ? Number(y) : Number(today.slice(0,4)),Number(m),Number(d));
       else day=dateShift(today,({前天:-2,昨天:-1,昨日:-1,明天:1,后天:2})[token]??0);
-      if (!day || (hour!==undefined&&(Number(hour)>23||Number(minute)>59))) {
-        errors.push('日期或时间无效：'+full.trim());
-      } else {
-        if(weekday&&'日一二三四五六'[new Date(day+'T12:00:00Z').getUTCDay()]!==(weekday==='天'?'日':weekday))errors.push('日期与星期不一致：'+full.trim());
-        // Relative words already refer to the training day. Absolute wall times use UTC+8 and the 01:00 boundary.
-        if (hour!==undefined && Number(hour)<1 && m!==undefined) day=dateShift(day,-1);
-        dates.add(day);
+      const weekday = day && '日一二三四五六'[new Date(day+'T12:00:00Z').getUTCDay()];
+      if (day && [before,after].some(v=>v && weekday!==(v==='天'?'日':v))) {
+        errors.push('日期与星期不一致：'+full.trim());
       }
+      addDate(full,day,clock,m!==undefined);
       return ' ';
     });
-  return text.replace(/(上|本|这|下)?(?:周|星期|礼拜)([一二三四五六日天])/gu,(label,week,weekday)=>{
+  return text.replace(weekdayStamp,(label,week,weekday,clock)=>{
     const idx='一二三四五六日'.indexOf(weekday==='天'?'日':weekday);
     const todayIndex=(new Date(today+'T12:00:00Z').getUTCDay()+6)%7;
-    dates.add(dateShift(today,idx-todayIndex+(({上:-7,下:7})[week||'']??0)));
+    const day=dateShift(today,idx-todayIndex+(({上:-7,下:7})[week||'']??0));
+    addDate(label,day,clock,true);
     return ' ';
   });
 }
 function normalizeText(s) {
-  return s.normalize('NFKC').replace(/\\([*×])/g,'$1').replace(/\*{2,}/g,'').replace(/[✕✖]/g,'×');
+  return s.normalize('NFKC').replace(/\\([*×])/g,'$1').replace(/\*{2,}/g,'').replace(/[✕✖×][\uFE0E\uFE0F]?/gu,'×');
 }
 function row(reps,kg=null,needsWeight=false) {
   return {reps,kg,needsWeight,note:''};
 }
-const weightUnits='(?:kg|kgs|公斤|千克)';
+const weightUnits='(?:kgs?|公斤|千克)';
 function cleanTail(text) {
   return text.replace(/(?:自重|徒手|每组|共计|共|各|组|次|重量|负重|依次|分别|为|重)/gu,'').replace(/[\s,，。、；;:：/×*xX和与加+~｜|]+/gu,'');
 }
@@ -96,12 +110,18 @@ function parseEntry(line, notes) {
   if(!line) return null;
   const rehab=/^(?:【康复】|\[康复\]|康复[:：]\s*)|(?:【康复】|\[康复\])$/u.test(line);
   line=line.replace(/^(?:【康复】|\[康复\]|康复[:：]\s*)|(?:【康复】|\[康复\])$/gu,'').trim();
-  const first=line.search(/\d+(?:\.\d+)?\s*(?:(?:组\s*)?[×*xX]\s*\d|组|次|kg\b|公斤|千克)/iu);
-  const name=canonicalExercise((first===-1?line:line.slice(0,first)).replace(/[：:，,、×*]+$/gu,''));
+  const first=line.search(/\d+(?:\.\d+)?\s*(?:(?:组\s*)?[×*xX]\s*\d|组|次|kgs?\b|公斤|千克)/iu);
+  // Keep hyphens within names and list bullets distinct from a signed number.
+  const prefix=first===-1?line:line.slice(0,first);
+  const name=canonicalExercise(prefix.replace(/\s+[-–—]\s+$/u,'').trimEnd().replace(/[：:，,、×*]+$/gu,''));
   const entry={name,kind:rehab?'rehab':'formal',note,sets:[],errors:[]};
   if(!name)entry.errors.push('缺少动作名称，请在原文中加上名称。');
   if(first===-1) {
     entry.errors.push('未识别到组数和次数。可写成「卧推 3×12 30kg」。');
+    return entry;
+  }
+  if (/(?:-|−\s*)$/u.test(prefix) || /[-−]\s*\d/u.test(line.slice(first))) {
+    entry.errors.push('组数、次数和重量不能为负数。若用短横线分隔动作与组数，请在两侧留空格。');
     return entry;
   }
   let rest=line.slice(first);
@@ -141,13 +161,16 @@ function parseEntry(line, notes) {
   }else{
     // Explicit sets can have different repetitions and weights; keep their order.
     const pair=new RegExp('(\\d+(?:\\.\\d+)?)\\s*'+weightUnits+'\\s*(?:[×*xX/:：]\\s*)?(\\d+)\\s*(?:次)?|(\\d+)\\s*次\\s*(?:[×*xX/:：]\\s*)?(\\d+(?:\\.\\d+)?)\\s*'+weightUnits,'giu');
-    const pairs=[...rest.matchAll(pair)];
-    if(pairs.length){
-      for(const m of pairs){entry.sets.push(row(Number(m[2]??m[3]),Number(m[1]??m[4])));rest=rest.replace(m[0],' ')}
-    }else{
-      const repsOnly=[...rest.matchAll(/(\d+)\s*次/gu)];
-      for(const m of repsOnly){entry.sets.push(row(Number(m[1])));rest=rest.replace(m[0],' ')}
+    const pattern=rest.search(pair)>=0 ? pair : /(\d+)\s*次/gu;
+    for(const m of rest.matchAll(pattern)){
+      if(entry.sets.length===MAX_SETS){
+        entry.sets=[];
+        entry.errors.push('每个动作最多 '+MAX_SETS+' 组，请核对后重新识别。');
+        return entry;
+      }
+      entry.sets.push(pattern===pair ? row(Number(m[2]??m[3]),Number(m[1]??m[4])) : row(Number(m[1])));
     }
+    rest=rest.replace(pattern,' ');
   }
   if(!entry.sets.length&&!entry.errors.length)entry.errors.push('没有可识别的组，请写明每组次数。');
   const unknown=cleanTail(rest);
@@ -230,7 +253,7 @@ function transaction(data,day,items,source,reviewed) {
   if(data.imports?.[receipt])throw Error('这段文字已导入过，本次没有重复写入。');
   const validated=items.map((item,index)=>{
     const {target,action}=actionsFor(data,day,item,items);
-    if(!item.name.trim()||!item.sets.length||item.sets.some(rowProblem)||!action||item.errors.length)throw Error('请先完成所有动作的核对。');
+    if(!item.name.trim()||!item.sets.length||item.sets.length>MAX_SETS||item.sets.some(rowProblem)||!action||item.errors.length)throw Error('请先完成所有动作的核对。');
     const live=JSON.stringify(candidates(data,day,item).map(snapshot));
     if(live!==reviewed[index])throw Error('原记录刚有更新，请重新核对后再确认。');
     return {item,target,action,index};
@@ -275,7 +298,22 @@ function getSession(ctx){
       const draft=JSON.parse(localStorage.getItem(draftKey(profile)));
       if(draft?.v===1&&draft.profile===profile&&typeof draft.source==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(draft.day)){
         session.draft={source:draft.source,day:draft.day,basedOn:draft.basedOn||ctx.day};
-        if(draft.result&&Array.isArray(draft.result.entries)&&Array.isArray(draft.result.errors)&&Array.isArray(draft.result.dates)&&draft.result.entries.every(e=>Array.isArray(e.sets)&&Array.isArray(e.errors)&&typeof e.name==='string'))session.draft.result=draft.result;
+        const old=draft.result;
+        if(old && Array.isArray(old.entries) && Array.isArray(old.errors) && Array.isArray(old.dates) &&
+            old.entries.every(e=>Array.isArray(e.sets)&&e.sets.length<=MAX_SETS&&Array.isArray(e.errors)&&typeof e.name==='string')){
+          session.draft.result=old;
+          // Don't let an old preview turn an invalid negative load into a positive one.
+          // Keep manual edits to valid previews and interpret relative dates at paste time.
+          if(draft.parser!==PARSER_VERSION){
+            const fresh=parseImport(draft.source,session.draft.basedOn);
+            if(fresh.errors.length || fresh.entries.some(e=>e.errors.length) ||
+                old.errors.length || old.entries.some(e=>e.errors.length || /\d+:\d+/.test(e.name)) ||
+                fresh.dates.join()!==old.dates.join()){
+              session.draft.result=fresh;
+              if(fresh.dates.length===1 && draft.day===old.dates[0])session.draft.day=fresh.dates[0];
+            }
+          }
+        }
       }
     }catch{}
   }
@@ -285,7 +323,7 @@ function getSession(ctx){
 function persist(s){
   try{
     if(!s.source){localStorage.removeItem(draftKey(s.profile));return}
-    localStorage.setItem(draftKey(s.profile),JSON.stringify({v:1,profile:s.profile,day:s.day,basedOn:s.basedOn,source:s.source,result:s.result}));
+    localStorage.setItem(draftKey(s.profile),JSON.stringify({v:1,parser:PARSER_VERSION,profile:s.profile,day:s.day,basedOn:s.basedOn,source:s.source,result:s.result}));
   }catch{}
 }
 function dropdownOptions(values,selected,labels){

@@ -1,11 +1,11 @@
-import { goalsForExercise, isWarmupOnly, planForDate, targetsForDate, trainingRow } from './store.js?v=workout120';
+import { goalsForExercise, isWarmupOnly, planForDate, targetsForDate, trainingRow } from './store.js?v=workout121';
 
-import {setFields, draftValues, readSet, setValues, formatSet, bindSetFields} from './sets.js?v=workout120';
+import {setFields, draftValues, readSet, setValues, formatSet, bindSetFields} from './sets.js?v=workout121';
 import {workoutForDay, workoutSummary, formatDuration, planProgress, nextExercise,
-  startRest, cancelRest, bindWorkoutClock, removeEmptyWorkout} from './workout.js?v=workout120';
+  startRest, cancelRest, bindWorkoutClock, removeEmptyWorkout} from './workout.js?v=workout121';
 
-import {bestInRound, byReps, forExercise, historyNames, personalBest, representative, score, selectComparison, trainingTotals, trendFor} from './progress.js?v=workout120';
-import {isAssisted, splitExercises} from './sets.js?v=workout120';
+import {bestInRound, byReps, forExercise, historyNames, personalBest, representative, score, selectComparison, trainingTotals, trendFor} from './progress.js?v=workout121';
+import {isAssisted, splitExercises} from './sets.js?v=workout121';
 export {personalBest, representative, selectComparison};
 
 // The active input is device-local. Saved training always goes through the shared store.
@@ -194,6 +194,10 @@ function rowList(s) {
 }
 function todayMarkup(ctx) {
   const data=ctx.store.data, seg=active(data);
+  // Sync can replace the entire view. Only carry an open menu across a redraw
+  // of the same selection, never across navigation, date changes or logins.
+  const menuKey=JSON.stringify([ctx.store.username,entry.day,entry.exercise]);
+  const menuOpen=ctx.root.querySelector('.tr-more[open]')?.dataset.menuKey===menuKey;
   const progress=planStatus(ctx), item=progress.items.get(entry.exercise);
   const segments=segmentsFor(data,entry.day,entry.exercise);
   const count=segments.reduce((sum,s)=>sum+(s.kind===entry.kind?s.sets.length:0),0);
@@ -211,7 +215,7 @@ function todayMarkup(ctx) {
     ${pausedInputs.map((draft,i)=>btn('restore-input','继续未保存的一组 · '+shortDay(draft.day)+' '+draft.exercise,'secondary',attr('index',i))).join('')}
     <section class="card tr-exercise"><div class="tr-between"><div><p class="eyebrow">当前动作${currentProgress?' · '+currentProgress:''}</p><h2>${esc(entry.exercise || '未选择动作')}</h2></div>${btn('switch',entry.exercise?'换动作':'选择动作','secondary')}</div>
       ${entry.exercise?`${exerciseGoalsMarkup(data)}${bestDetails(data)}<div class="tr-between tr-segment"><span>${labelKind(entry.kind)} · 第 ${ordinal} 轮</span>
-        <details class="tr-more"><summary>更多操作</summary>
+        <details class="tr-more" ${attr('menu-key',menuKey)} ${menuOpen?'open':''}><summary>更多操作</summary>
         ${btn('restart','重新计算','text-button')}${btn('remove-action','删除动作','text-button')}</details></div>`:''}
       ${workoutStatus(data,entry.day)}${nextAction(progress)}</section>
     ${entry.exercise?`<form class="card tr-form" data-form="record"><div class="tr-between"><h2>第 <span class="mono">${currentSets+1}</span> 组</h2>${entry.kind==='rehab'?'<span class="pill">康复 · 不计对比</span>':''}</div>

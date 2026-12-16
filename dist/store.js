@@ -130,9 +130,7 @@ function validate(data) {
     if (!object(segment) || segment.profileId !== data.profile.id || !['formal','rehab'].includes(segment.kind) ||
         typeof segment.id !== 'string' || !segment.id || allIds.has(segment.id) ||
         typeof segment.exercise !== 'string' || !segment.exercise.trim() || typeof segment.day !== 'string' ||
-        !/^\d{4}-\d{2}-\d{2}$/.test(segment.day) || !Array.isArray(segment.sets)) fail()
-    const actual = new Date(segment.day + 'T00:00:00Z')
-    if (!Number.isFinite(actual.valueOf()) || actual.toISOString().slice(0, 10) !== segment.day) fail()
+        !validDate(segment.day) || !Array.isArray(segment.sets)) fail()
     if (segment.workoutId !== undefined && (typeof segment.workoutId !== 'string' || !segment.workoutId)) fail()
     allIds.add(segment.id)
     const setIds = new Set()
@@ -350,7 +348,10 @@ export function createStore({username,onUpdate,onUnauthorized,isCurrent}) {
       }
       read()
       const changed=!same(current,envelope.data)
-      const next={...envelope,version,data:changed?align(envelope.data,merged.value.profile.id):merged.value,
+      // A version acknowledgement alone must not reset the form the user is editing.
+      // The view distinguishes actual changes by the identity of store.data.
+      const candidate=changed?align(envelope.data,merged.value.profile.id):merged.value
+      const next={...envelope,version,data:same(candidate,envelope.data)?envelope.data:candidate,
         base:changed?align(current,merged.value.profile.id):merged.value}
       if(!same(envelope,next)&&!save(next))return false
       conflictVersion=null

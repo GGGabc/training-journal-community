@@ -1,0 +1,119 @@
+name: Training journal CI
+
+on:
+  push:
+  pull_request:
+  merge_group:
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      candidate:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+env:
+  TZ: Asia/Shanghai
+  PYTHONUTF8: '1'
+  PYTHON: python
+  REVISION: ${{ inputs.candidate || github.sha }}
+
+jobs:
+  suite:
+    name: Full regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      PLAYWRIGHT_CHANNEL: chromium
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REVISION }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify revision and prepare SDK 35
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          sdk="$ANDROID_HOME"
+          if [[ ! -f "$sdk/platforms/android-35/android.jar" || ! -f "$sdk/build-tools/35.0.0/lib/apksigner.jar" ]]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          echo "ANDROID_BUILD_TOOLS=$sdk/build-tools/35.0.0" >> "$GITHUB_ENV"
+      - name: Install Chromium and Chinese fonts
+        run: |
+          set -euo pipefail
+          npm install --no-save --package-lock=false --ignore-scripts --no-audit --no-fund playwright@1.62.1
+          ./node_modules/.bin/playwright install --with-deps chromium
+          sudo apt-get install -y --no-install-recommends fonts-noto-cjk
+      - name: Unit, integration, mobile, Android, upgrade and edge tests
+        run: node tests/run.mjs all
+      - name: Save test log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: regression-${{ github.run_attempt }}
+          path: tests/.results/all.md
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  deployed:
+    name: Isolated release smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.REVISION }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14'
+      - name: Start the latest stable tag on loopback and verify anonymous access
+        run: |
+          test "$(git rev-parse HEAD)" = "$REVISION"
+          node tests/run.mjs deployed
+      - name: Save isolated smoke log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-smoke-${{ github.run_attempt }}
+          path: tests/.results/deployed.md
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  gate:
+    name: Training journal checks
+    needs: [suite, deployed]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require every test job to succeed
+        env:
+          SUITE: ${{ needs.suite.result }}
+          LIVE: ${{ needs.deployed.result }}
+        run: |
+          echo "Revision $REVISION · regression $SUITE · release smoke $LIVE" >> "$GITHUB_STEP_SUMMARY"
+          test "$SUITE" = success && test "$LIVE" = success

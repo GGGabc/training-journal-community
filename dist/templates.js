@@ -1,4 +1,4 @@
-import {targetsForDate, reorderTargets, trainingRow} from './store.js?v=workout120';
+import {targetsForDate, reorderTargets, trainingRow} from './store.js?v=workout121';
 
 const weekNames = ['周一','周二','周三','周四','周五','周六','周日'];
 function routine(name, rows) {

@@ -1,9 +1,9 @@
-import {renderPlan, weekSummary, renderMeasurements} from './planner.js?v=workout120';
-import {createStore, planForDate, preferredServer, saveServer, trainingRow} from './store.js?v=workout120';
-import {renderToday, renderHistory, focusImportedSegment} from './training.js?v=workout120';
-import {renderImport} from './importer.js?v=workout120';
-import {renderLogin} from './login.js?v=workout120';
-import {renderTemplates, openTemplateScope} from './templates.js?v=workout120';
+import {renderPlan, weekSummary, renderMeasurements} from './planner.js?v=workout121';
+import {createStore, planForDate, preferredServer, saveServer, trainingRow} from './store.js?v=workout121';
+import {renderToday, renderHistory, focusImportedSegment} from './training.js?v=workout121';
+import {renderImport} from './importer.js?v=workout121';
+import {renderLogin} from './login.js?v=workout121';
+import {renderTemplates, openTemplateScope} from './templates.js?v=workout121';
 const root = document.querySelector('#content');
 const statusButton = document.querySelector('#sync-label');
 const toastBox = document.querySelector('#toast');
@@ -96,7 +96,7 @@ function renderMine(ctx) {
       <form class="inline-form rest-setting" id="rest-setting"><label class="field">默认组间休息（秒）<input name="seconds" type="number" min="0" max="3600" required inputmode="numeric" step="1" value="${d.preferences.restSeconds??90}"></label><button class="secondary">保存</button></form>
       <p class="muted small">填 0 关闭计时。动作里设置的休息时间优先。</p>
       <div class="list-row"><span>训练日换日</span><small class="muted">UTC+8 · 凌晨 1:00</small></div></section>
-    <section class="card"><h2>我的设备</h2>${link('sync','设备与同步',statusNames[store.getSyncInfo().status],'sync')}${link('backup','数据备份','导出 / 恢复','save')}${link('install','添加到主屏幕','iPhone / 安卓','device')}</section><button id="sign-out" class="ghost">退出或切换账号</button><p class="muted small">训练手记 v1.2.0</p></div>`;
+    <section class="card"><h2>我的设备</h2>${link('sync','设备与同步',statusNames[store.getSyncInfo().status],'sync')}${link('backup','数据备份','导出 / 恢复','save')}${link('install','添加到主屏幕','iPhone / 安卓','device')}</section><button id="sign-out" class="ghost">退出或切换账号</button><p class="muted small">训练手记 v1.2.1</p></div>`;
   root.querySelector('#rest-setting').onsubmit=e=>{
     e.preventDefault();
     const seconds=e.target.elements.seconds.valueAsNumber;
@@ -308,10 +308,10 @@ else{
   const link=document.createElement('a');link.href=preferredServer();link.rel='noreferrer';link.textContent='打开训练手记';root.append(link);serverControl(root);
 }
 if('serviceWorker' in navigator&&window.isSecureContext) {
-  navigator.serviceWorker.register('./sw.js?v=workout120').then(reg=>{
+  navigator.serviceWorker.register('./sw.js?v=workout121').then(reg=>{
     const watch=worker=>{if(worker)worker.addEventListener('statechange',()=>{if(worker.state==='redundant'&&!reg.active){offlineState='error';reportOffline()}})};
     watch(reg.installing);
-    const current=()=>navigator.serviceWorker.controller?.scriptURL.endsWith('/sw.js?v=workout120');
+    const current=()=>navigator.serviceWorker.controller?.scriptURL.endsWith('/sw.js?v=workout121');
     if(current())return;
     return new Promise(resolve=>{
       const changed=()=>{if(current()){navigator.serviceWorker.removeEventListener('controllerchange',changed);resolve()}};

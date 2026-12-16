@@ -15,6 +15,7 @@ private-data/
 *.p12
 .env.*
 local.properties
+tests/.results/
 
 secrets/
 *.crt
